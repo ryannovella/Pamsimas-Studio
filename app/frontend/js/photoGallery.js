@@ -50,7 +50,7 @@ export const photoGalleryMethods = {
     });
   },
 
-  async handlePhotoFiles(fileList) {
+  async handlePhotoFiles(fileList, targetBoxId = null) {
     if (!fileList || fileList.length === 0) return;
 
     if (!this.areAllDatesFilled()) {
@@ -71,6 +71,10 @@ export const photoGalleryMethods = {
 
     const maxDim = PHOTO_UPLOAD_CONFIG.maxDimension || 1600;
     const jpegQuality = PHOTO_UPLOAD_CONFIG.jpegQuality || 0.88;
+    const isStampMode = (this.studioMode === 'stamp');
+    const resolvedBox = isStampMode
+      ? ((this.stampBoxes || []).find(b => b.id === targetBoxId) || (this.stampBoxes && this.stampBoxes[0]) || { id: 'sbox_1' })
+      : null;
 
     for (const file of validFiles) {
       const dataUrl = await new Promise((resolve) => {
@@ -131,17 +135,18 @@ export const photoGalleryMethods = {
       const cleanJpegUrl = normCanvas.toDataURL('image/jpeg', jpegQuality);
 
       const photoId = 'p_' + Math.random().toString(36).slice(2, 11);
-      const isStampMode = (this.studioMode === 'stamp');
       const quickLoc = (isStampMode && typeof this.getEffectiveQuickLocation === 'function')
         ? this.getEffectiveQuickLocation()
         : null;
       const firstVillage = this.villages[0] || {};
-      const initDesa = (quickLoc && quickLoc.desa) || firstVillage.desa || '';
-      const initKec = (quickLoc && quickLoc.kecamatan) || firstVillage.kecamatan || '';
-      const initKab = (quickLoc && quickLoc.kabupaten) || (isStampMode ? '' : this.getVillageKabupaten(firstVillage));
-      const baseCoords = (quickLoc && quickLoc.lat && quickLoc.lon)
-        ? { lat: quickLoc.lat, lon: quickLoc.lon }
-        : this.getVillageCoordinates(initDesa, initKab);
+      const initDesa = (resolvedBox && resolvedBox.desa) || (quickLoc && quickLoc.desa) || firstVillage.desa || '';
+      const initKec = (resolvedBox && resolvedBox.kecamatan) || (quickLoc && quickLoc.kecamatan) || firstVillage.kecamatan || '';
+      const initKab = (resolvedBox && resolvedBox.kabupaten) || (quickLoc && quickLoc.kabupaten) || (isStampMode ? '' : this.getVillageKabupaten(firstVillage));
+      const baseCoords = (resolvedBox && resolvedBox.lat && resolvedBox.lon)
+        ? { lat: resolvedBox.lat, lon: resolvedBox.lon }
+        : ((quickLoc && quickLoc.lat && quickLoc.lon)
+          ? { lat: quickLoc.lat, lon: quickLoc.lon }
+          : this.getVillageCoordinates(initDesa, initKab));
       const doJitter = quickLoc ? quickLoc.doGpsJitter : true;
       const initJittered = doJitter
         ? applyGpsJitter(baseCoords.lat, baseCoords.lon, 5, 2000)
@@ -153,6 +158,7 @@ export const photoGalleryMethods = {
 
       this.photos.push({
         id: photoId,
+        stampBoxId: resolvedBox ? resolvedBox.id : (this.stampBoxes?.[0]?.id || 'sbox_1'),
         filename: cleanName,
         dataUrl: cleanJpegUrl,
         originalDataUrl: cleanJpegUrl,
@@ -167,8 +173,8 @@ export const photoGalleryMethods = {
         kecamatan: initKec,
         kabupaten: initKab,
         provinsi: (quickLoc && quickLoc.provinsi) || 'Jawa Tengah',
-        dusun: (quickLoc && quickLoc.dusun) || '',
-        customAddress: (quickLoc && quickLoc.customAddress) || '',
+        dusun: (resolvedBox && resolvedBox.dusun) || (quickLoc && quickLoc.dusun) || '',
+        customAddress: (resolvedBox && resolvedBox.customAddress) || (quickLoc && quickLoc.customAddress) || '',
         address_mode: (quickLoc && quickLoc.addressMode) || 'natural',
         font_scale: (quickLoc && quickLoc.fontScale) || 1.0,
         alreadyStamped: false,
@@ -178,7 +184,7 @@ export const photoGalleryMethods = {
     }
 
     const validVillages = this.villages.filter(v => v.desa && v.desa.trim());
-    if (this.studioMode === 'stamp' || (this.areAllDatesFilled() && validVillages.length > 0)) {
+    if (isStampMode || (this.areAllDatesFilled() && validVillages.length > 0)) {
       this.autoGenerateAllTimestamps(true);
     } else {
       this.renderPhotos();
@@ -721,8 +727,12 @@ export const photoGalleryMethods = {
     this.photos = this.photos.filter(p => !this.selectedPhotoIds.has(p.id));
     this.selectedPhotoIds.clear();
     this.lastSelectedPhotoIndex = null;
-    this.renderPhotos();
-    this.updateSummaryBadge();
+    if (this.studioMode === 'stamp' && this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderPhotos();
+      this.updateSummaryBadge();
+    }
     this.showToast(`${count} foto berhasil dihapus.`, 'info');
   },
 
@@ -797,8 +807,12 @@ export const photoGalleryMethods = {
     this.imageCache.delete(photoId);
     this.photos = this.photos.filter(p => p.id !== photoId);
     this.selectedPhotoIds.delete(photoId);
-    this.renderPhotos();
-    this.updateSummaryBadge();
+    if (this.studioMode === 'stamp' && this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderPhotos();
+      this.updateSummaryBadge();
+    }
   },
 
   setPhotoViewMode(mode) {
@@ -823,11 +837,14 @@ export const photoGalleryMethods = {
     this.renderPhotos();
   },
 
-  handlePhotoDragStart(event, photoId, index) {
+  handlePhotoDragStart(event, photoId, index, boxId = null) {
     this.draggedPhotoIndex = index;
+    this.draggedPhotoId = photoId;
+    this.draggedFromBoxId = boxId || null;
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', String(index));
+      event.dataTransfer.setData('application/x-pamsimas-photo-id', String(photoId));
     }
     const target = event.currentTarget;
     if (target) {
@@ -857,28 +874,112 @@ export const photoGalleryMethods = {
     }
   },
 
-  handlePhotoDrop(event, targetIndex) {
+  handlePhotoDrop(event, targetIndex, targetBoxId = null) {
     event.preventDefault();
+    if (targetBoxId) event.stopPropagation();
+
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0 && targetBoxId) {
+      this.cleanupDragClasses();
+      this.handlePhotoFiles(Array.from(files), targetBoxId);
+      this.draggedPhotoIndex = null;
+      this.draggedPhotoId = null;
+      this.draggedFromBoxId = null;
+      return;
+    }
+
     const fromIndex = (this.draggedPhotoIndex !== null)
       ? this.draggedPhotoIndex
       : parseInt(event.dataTransfer.getData('text/plain'), 10);
 
+    const draggedId = this.draggedPhotoId || event.dataTransfer?.getData('application/x-pamsimas-photo-id');
     this.cleanupDragClasses();
 
-    if (!isNaN(fromIndex) && fromIndex !== null && fromIndex !== targetIndex) {
+    if (targetBoxId && draggedId && this.draggedFromBoxId && this.draggedFromBoxId !== targetBoxId) {
+      const moveIds = this.selectedPhotoIds.has(draggedId) ? Array.from(this.selectedPhotoIds) : [draggedId];
+      this.movePhotosToStampBox(moveIds, targetBoxId);
+    } else if (!isNaN(fromIndex) && fromIndex !== null && fromIndex !== targetIndex) {
       this.reorderPhotos(fromIndex, targetIndex);
     }
     this.draggedPhotoIndex = null;
+    this.draggedPhotoId = null;
+    this.draggedFromBoxId = null;
   },
 
   handlePhotoDragEnd() {
     this.cleanupDragClasses();
     this.draggedPhotoIndex = null;
+    this.draggedPhotoId = null;
+    this.draggedFromBoxId = null;
   },
 
   cleanupDragClasses() {
     document.querySelectorAll('.dragging-photo').forEach(el => el.classList.remove('dragging-photo'));
     document.querySelectorAll('.drag-target-over').forEach(el => el.classList.remove('drag-target-over'));
+    document.querySelectorAll('.stamp-box-drag-over').forEach(el => el.classList.remove('stamp-box-drag-over'));
+  },
+
+  triggerStampBoxUpload(boxId) {
+    const inp = document.getElementById(`sboxFileInput_${boxId}`);
+    if (inp) inp.click();
+  },
+
+  handleStampBoxFileInput(boxId, event) {
+    const files = event.target?.files ? Array.from(event.target.files) : [];
+    if (files.length > 0) {
+      this.handlePhotoFiles(files, boxId);
+    }
+    if (event.target) event.target.value = '';
+  },
+
+  handleStampBoxDragOver(event, boxId) {
+    event.preventDefault();
+    event.stopPropagation();
+    const boxEl = document.getElementById(`stampBox_${boxId}`);
+    if (boxEl) boxEl.classList.add('stamp-box-drag-over');
+  },
+
+  handleStampBoxDragLeave(event, boxId) {
+    const boxEl = document.getElementById(`stampBox_${boxId}`);
+    if (boxEl && !boxEl.contains(event.relatedTarget)) {
+      boxEl.classList.remove('stamp-box-drag-over');
+    }
+  },
+
+  handleStampBoxDrop(event, targetBoxId) {
+    event.preventDefault();
+    event.stopPropagation();
+    this.cleanupDragClasses();
+
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      this.handlePhotoFiles(Array.from(files), targetBoxId);
+      return;
+    }
+
+    const draggedId = this.draggedPhotoId || event.dataTransfer?.getData('application/x-pamsimas-photo-id');
+    if (draggedId) {
+      const moveIds = this.selectedPhotoIds.has(draggedId) ? Array.from(this.selectedPhotoIds) : [draggedId];
+      this.movePhotosToStampBox(moveIds, targetBoxId);
+    }
+    this.draggedPhotoIndex = null;
+    this.draggedPhotoId = null;
+    this.draggedFromBoxId = null;
+  },
+
+  selectAllInStampBox(boxId) {
+    const boxPhotos = this.photos.filter(p => p.stampBoxId === boxId);
+    if (boxPhotos.length === 0) return;
+    const allSelected = boxPhotos.every(p => this.selectedPhotoIds.has(p.id));
+    boxPhotos.forEach(p => {
+      if (allSelected) {
+        this.selectedPhotoIds.delete(p.id);
+      } else {
+        this.selectedPhotoIds.add(p.id);
+      }
+    });
+    this.renderPhotosSelectionState();
+    this.updateBatchBar();
   },
 
   reorderPhotos(fromIndex, toIndex) {
@@ -1047,6 +1148,195 @@ export const photoGalleryMethods = {
       }));
   },
 
+  _renderGridCardHtml(p, idx, { boxId = null } = {}) {
+    const isSelected = this.selectedPhotoIds.has(p.id);
+    const isOriginal = !!(p.is_original || p.alreadyStamped);
+    const isCropped = !!p.is_cropped;
+    const latFormatted = String(p.lat || '').replace('.', ',');
+    const lonFormatted = String(p.lon || '').replace('.', ',');
+    const boxArg = boxId ? `'${boxId}'` : 'null';
+
+    return `
+      <div class="report-photo-card photo-draggable ${isSelected ? 'selected' : ''} ${isOriginal ? 'keep-original' : ''}" 
+           id="reportPhotoCard_${p.id}" 
+           data-photo-id="${p.id}" 
+           data-photo-index="${idx}" 
+           data-box-id="${boxId || ''}"
+           draggable="true"
+           ondragstart="window.reportBuilder.handlePhotoDragStart(event, '${p.id}', ${idx}, ${boxArg})"
+           ondragover="window.reportBuilder.handlePhotoDragOver(event, ${idx})"
+           ondragenter="window.reportBuilder.handlePhotoDragEnter(event, ${idx})"
+           ondragleave="window.reportBuilder.handlePhotoDragLeave(event, ${idx})"
+           ondrop="window.reportBuilder.handlePhotoDrop(event, ${idx}, ${boxArg})"
+           ondragend="window.reportBuilder.handlePhotoDragEnd(event)"
+           onclick="window.reportBuilder.handleCardClick(event, '${p.id}', ${idx})" 
+           oncontextmenu="window.reportBuilder.handleCardContextMenu(event, '${p.id}', ${idx})">
+        <div class="report-card-media" onclick="window.reportBuilder.handleCardMediaClick(event, '${p.id}', ${idx})">
+          <label class="doc-card-checkbox" onclick="window.reportBuilder.handleCheckboxLabelClick(event, '${p.id}', ${idx})" style="position:absolute; top:8px; left:8px; z-index:5; background:rgba(15,23,42,0.85); backdrop-filter:blur(4px); padding:2px 7px; border-radius:4px; display:flex; align-items:center; gap:5px; cursor:pointer;">
+            <input type="checkbox" id="reportChk_${p.id}" ${isSelected ? 'checked' : ''} onclick="window.reportBuilder.handleCheckboxClick(event, '${p.id}', ${idx})">
+            <span class="font-mono" style="font-size:0.68rem; color:#38bdf8; font-weight:700;">#${idx + 1}</span>
+          </label>
+
+          <button type="button" class="report-card-zoom-btn" onclick="event.stopPropagation(); window.openPhotoLightbox('${p.id}', 'report')" title="Perbesar Layar Penuh (Lightbox)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          </button>
+
+          <canvas id="reportCardCanvas_${p.id}" style="width:100%; height:100%; object-fit:cover;"></canvas>
+
+          <span class="doc-live-badge ${isOriginal ? 'badge-raw' : ''}" style="display:inline-flex; align-items:center; gap:4px;">
+            ${isOriginal ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Foto Asli' : (isCropped ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg> Disesuaikan' : 'Watermark')}
+          </span>
+        </div>
+
+        <div class="report-card-body">
+          <div class="report-card-meta">
+            <div class="text-truncate report-card-filename" title="${this.escapeHtml(p.filename)}">
+              ${this.escapeHtml(p.filename)}
+            </div>
+            <div class="text-truncate report-card-location" title="${p.desa || 'Desa'}, ${p.kecamatan || 'Kecamatan'}">
+              <span>${p.desa ? 'Desa ' + this.escapeHtml(p.desa) : 'Desa Belum Diatur'} ${p.kecamatan ? '(' + this.escapeHtml(p.kecamatan) + ')' : ''}</span>
+            </div>
+            <div class="font-mono text-truncate report-card-time" title="${this.escapeHtml(p.timeStr || '-')}">
+              <span>${this.escapeHtml(p.timeStr || 'Belum di-generate')}</span>
+            </div>
+            <div class="font-mono text-truncate report-card-coords" title="Lat: ${latFormatted}, Lon: ${lonFormatted}">
+              <span>${p.lat ? latFormatted + ', ' + lonFormatted : 'Koordinat menyusul'}</span>
+            </div>
+          </div>
+
+          <div class="report-card-footer">
+            <div style="display:flex; gap:3px;">
+              <button type="button" class="btn btn-secondary btn-xs" onclick="window.openPhotoLightbox('${p.id}', 'report')" title="Pratinjau Foto Layar Penuh">
+                Preview
+              </button>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Potong Manual">
+                Edit
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Geser Maju">
+                ◀
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, 1)" ${idx === this.photos.length - 1 ? 'disabled' : ''} title="Geser Mundur">
+                ▶
+              </button>
+            </div>
+            <div style="display:flex; gap:3px;">
+              <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs" onclick="window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="${isOriginal ? 'Klik untuk memasang stempel' : 'Gunakan foto asli unedited'}">
+                ${isOriginal ? 'Asli' : 'Stempel'}
+              </button>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)" style="padding:2px 6px;">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              </button>
+              <button type="button" class="btn btn-ghost btn-xs text-danger" onclick="window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini" style="padding:2px 6px;">
+                &times;
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  renderStampBoxes() {
+    const container = document.getElementById('stampBoxesContainer');
+    if (!container) return;
+
+    if (!this.stampBoxes || this.stampBoxes.length === 0) {
+      this.stampBoxes = [{ id: 'sbox_1', desa: '', kecamatan: '', kabupaten: '', dusun: '', lat: '', lon: '', customAddress: '' }];
+    }
+
+    if (this.photos.length === 0 || !this.stampBoxScheduleSummary || this.stampBoxScheduleSummary.size === 0) {
+      if (typeof this.computeStampBoxScheduleSummary === 'function') {
+        this.computeStampBoxScheduleSummary();
+      }
+    }
+
+    container.classList.toggle('single-box', this.stampBoxes.length === 1);
+
+    const fallbackBoxId = this.stampBoxes[0].id;
+    const validBoxIds = new Set(this.stampBoxes.map(b => b.id));
+
+    container.innerHTML = this.stampBoxes.map((box, bIdx) => {
+      const boxItems = [];
+      this.photos.forEach((p, idx) => {
+        const pBoxId = (p.stampBoxId && validBoxIds.has(p.stampBoxId)) ? p.stampBoxId : fallbackBoxId;
+        if (pBoxId === box.id) {
+          boxItems.push({ p, idx });
+        }
+      });
+
+      const badgeText = typeof this.formatStampBoxBadgeText === 'function'
+        ? this.formatStampBoxBadgeText(box.id)
+        : `${boxItems.length} Foto`;
+
+      return `
+        <div class="stamp-location-box"
+             id="stampBox_${box.id}"
+             ondragover="window.reportBuilder.handleStampBoxDragOver(event, '${box.id}')"
+             ondragleave="window.reportBuilder.handleStampBoxDragLeave(event, '${box.id}')"
+             ondrop="window.reportBuilder.handleStampBoxDrop(event, '${box.id}')">
+          <div class="stamp-box-header">
+            <div class="stamp-box-header-left">
+              <span class="stamp-box-index">Kotak #${bIdx + 1}</span>
+              <span class="stamp-box-schedule-badge" id="stampBoxBadge_${box.id}">${this.escapeHtml(badgeText)}</span>
+            </div>
+            <div class="stamp-box-header-actions">
+              <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.openStampBoxMapPicker('${box.id}')" title="Pilih titik lokasi di peta untuk kotak ini">
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                Peta
+              </button>
+              ${boxItems.length > 0 ? `
+                <button type="button" class="btn btn-ghost btn-xs" onclick="window.reportBuilder.selectAllInStampBox('${box.id}')" title="Pilih / lepas centang semua foto di kotak ini">
+                  Pilih Kotak
+                </button>
+              ` : ''}
+              ${this.stampBoxes.length > 1 ? `
+                <button type="button" class="btn btn-ghost btn-xs text-danger" onclick="window.reportBuilder.removeStampBox('${box.id}')" title="Hapus kotak lokasi ini">
+                  &times;
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          <div class="stamp-box-fields">
+            <div class="stamp-box-field">
+              <label>Desa / Kelurahan</label>
+              <input type="text" id="sboxDesa_${box.id}" class="form-input form-input-sm" value="${this.escapeHtml(box.desa)}" placeholder="Pilih atau ketik desa..." autocomplete="off" oninput="window.reportBuilder.onStampBoxFieldInput('${box.id}', 'desa', this.value)">
+            </div>
+            <div class="stamp-box-field">
+              <label>Kecamatan</label>
+              <input type="text" id="sboxKec_${box.id}" class="form-input form-input-sm" value="${this.escapeHtml(box.kecamatan)}" placeholder="Kecamatan..." autocomplete="off" oninput="window.reportBuilder.onStampBoxFieldInput('${box.id}', 'kecamatan', this.value)">
+            </div>
+            <div class="stamp-box-field">
+              <label>Kabupaten / Kota</label>
+              <input type="text" id="sboxKab_${box.id}" class="form-input form-input-sm" value="${this.escapeHtml(box.kabupaten)}" placeholder="Kabupaten..." autocomplete="off" oninput="window.reportBuilder.onStampBoxFieldInput('${box.id}', 'kabupaten', this.value)">
+            </div>
+          </div>
+
+          <input type="file" id="sboxFileInput_${box.id}" accept="image/*" multiple style="display:none;" onchange="window.reportBuilder.handleStampBoxFileInput('${box.id}', event)">
+          <div class="stamp-box-dropzone" onclick="window.reportBuilder.triggerStampBoxUpload('${box.id}')" title="Klik atau seret foto ke kotak ini">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>${boxItems.length > 0 ? 'Tambah / seret foto lain ke kotak ini' : 'Pilih atau seret foto ke kotak ini'}</span>
+          </div>
+
+          ${boxItems.length > 0 ? `
+            <div class="stamp-box-photos-grid">
+              ${boxItems.map(item => this._renderGridCardHtml(item.p, item.idx, { boxId: box.id })).join('')}
+            </div>
+          ` : `
+            <div class="stamp-box-empty-hint">Belum ada foto di kotak ini — seret file gambar atau kartu foto dari kotak lain ke sini</div>
+          `}
+        </div>
+      `;
+    }).join('');
+
+    if (typeof this.initStampBoxAutocompletes === 'function') {
+      this.initStampBoxAutocompletes();
+    }
+    this.photos.forEach(p => {
+      this.renderCardStamp(p.id);
+    });
+  },
+
   renderPhotos() {
     const gridEl = document.getElementById('reportPhotosGrid');
     const tableWrap = document.getElementById('reportPhotosTableView');
@@ -1057,6 +1347,20 @@ export const photoGalleryMethods = {
     const docTitleEl = document.getElementById('simulatedDocPhotoTitle');
     if (docTitleEl) {
       docTitleEl.textContent = `Monitoring Kegiatan Pamsimas TA ${this.tahun || '2026'}`;
+    }
+
+    if (this.studioMode === 'stamp') {
+      if (gridEl) {
+        gridEl.innerHTML = '';
+        gridEl.style.display = 'none';
+      }
+      if (tableWrap) tableWrap.style.display = 'none';
+      if (tableContainer) tableContainer.innerHTML = '';
+      const batchBar = document.getElementById('reportBatchBar');
+      if (batchBar) batchBar.style.display = this.photos.length > 0 ? 'flex' : 'none';
+      this.renderStampBoxes();
+      this.updateBatchBar();
+      return;
     }
 
     if (!gridEl && !tableWrap) return;
@@ -1148,91 +1452,7 @@ export const photoGalleryMethods = {
     } else {
       if (tableContainer) tableContainer.innerHTML = '';
       if (gridEl) {
-        gridEl.innerHTML = this.photos.map((p, idx) => {
-          const isSelected = this.selectedPhotoIds.has(p.id);
-          const isOriginal = !!(p.is_original || p.alreadyStamped);
-          const isCropped = !!p.is_cropped;
-          const latFormatted = String(p.lat || '').replace('.', ',');
-          const lonFormatted = String(p.lon || '').replace('.', ',');
-
-          return `
-            <div class="report-photo-card photo-draggable ${isSelected ? 'selected' : ''} ${isOriginal ? 'keep-original' : ''}" 
-                 id="reportPhotoCard_${p.id}" 
-                 data-photo-id="${p.id}" 
-                 data-photo-index="${idx}" 
-                 draggable="true"
-                 ondragstart="window.reportBuilder.handlePhotoDragStart(event, '${p.id}', ${idx})"
-                 ondragover="window.reportBuilder.handlePhotoDragOver(event, ${idx})"
-                 ondragenter="window.reportBuilder.handlePhotoDragEnter(event, ${idx})"
-                 ondragleave="window.reportBuilder.handlePhotoDragLeave(event, ${idx})"
-                 ondrop="window.reportBuilder.handlePhotoDrop(event, ${idx})"
-                 ondragend="window.reportBuilder.handlePhotoDragEnd(event)"
-                 onclick="window.reportBuilder.handleCardClick(event, '${p.id}', ${idx})" 
-                 oncontextmenu="window.reportBuilder.handleCardContextMenu(event, '${p.id}', ${idx})">
-              <div class="report-card-media" onclick="window.reportBuilder.handleCardMediaClick(event, '${p.id}', ${idx})">
-                <label class="doc-card-checkbox" onclick="window.reportBuilder.handleCheckboxLabelClick(event, '${p.id}', ${idx})" style="position:absolute; top:8px; left:8px; z-index:5; background:rgba(15,23,42,0.85); backdrop-filter:blur(4px); padding:2px 7px; border-radius:4px; display:flex; align-items:center; gap:5px; cursor:pointer;">
-                  <input type="checkbox" id="reportChk_${p.id}" ${isSelected ? 'checked' : ''} onclick="window.reportBuilder.handleCheckboxClick(event, '${p.id}', ${idx})">
-                  <span class="font-mono" style="font-size:0.68rem; color:#38bdf8; font-weight:700;">#${idx + 1}</span>
-                </label>
-
-                <button type="button" class="report-card-zoom-btn" onclick="event.stopPropagation(); window.openPhotoLightbox('${p.id}', 'report')" title="Perbesar Layar Penuh (Lightbox)">
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                </button>
-
-                <canvas id="reportCardCanvas_${p.id}" style="width:100%; height:100%; object-fit:cover;"></canvas>
-
-                <span class="doc-live-badge ${isOriginal ? 'badge-raw' : ''}" style="display:inline-flex; align-items:center; gap:4px;">
-                  ${isOriginal ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg> Foto Asli' : (isCropped ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg> Disesuaikan' : 'Watermark')}
-                </span>
-              </div>
-
-              <div class="report-card-body">
-                <div class="report-card-meta">
-                  <div class="text-truncate report-card-filename" title="${this.escapeHtml(p.filename)}">
-                    ${this.escapeHtml(p.filename)}
-                  </div>
-                  <div class="text-truncate report-card-location" title="${p.desa || 'Desa'}, ${p.kecamatan || 'Kecamatan'}">
-                    <span>${p.desa ? 'Desa ' + this.escapeHtml(p.desa) : 'Desa Belum Diatur'} ${p.kecamatan ? '(' + this.escapeHtml(p.kecamatan) + ')' : ''}</span>
-                  </div>
-                  <div class="font-mono text-truncate report-card-time" title="${this.escapeHtml(p.timeStr || '-')}">
-                    <span>${this.escapeHtml(p.timeStr || 'Belum di-generate')}</span>
-                  </div>
-                  <div class="font-mono text-truncate report-card-coords" title="Lat: ${latFormatted}, Lon: ${lonFormatted}">
-                    <span>${p.lat ? latFormatted + ', ' + lonFormatted : 'Koordinat menyusul'}</span>
-                  </div>
-                </div>
-
-                <div class="report-card-footer">
-                  <div style="display:flex; gap:3px;">
-                    <button type="button" class="btn btn-secondary btn-xs" onclick="window.openPhotoLightbox('${p.id}', 'report')" title="Pratinjau Foto Layar Penuh">
-                      Preview
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Potong Manual">
-                      Edit
-                    </button>
-                    <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Geser Maju">
-                      ◀
-                    </button>
-                    <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, 1)" ${idx === this.photos.length - 1 ? 'disabled' : ''} title="Geser Mundur">
-                      ▶
-                    </button>
-                  </div>
-                  <div style="display:flex; gap:3px;">
-                    <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs" onclick="window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="${isOriginal ? 'Klik untuk memasang stempel' : 'Gunakan foto asli unedited'}">
-                      ${isOriginal ? 'Asli' : 'Stempel'}
-                    </button>
-                    <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)" style="padding:2px 6px;">
-                      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    </button>
-                    <button type="button" class="btn btn-ghost btn-xs text-danger" onclick="window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini" style="padding:2px 6px;">
-                      &times;
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
+        gridEl.innerHTML = this.photos.map((p, idx) => this._renderGridCardHtml(p, idx)).join('');
       }
     }
 

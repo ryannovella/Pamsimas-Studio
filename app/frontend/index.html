@@ -324,9 +324,7 @@
 
                 <div class="trip-grid" id="reportTripGrid">
                   <div class="form-group" id="reportTripStartDateGroup">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-                      <label class="form-label" id="reportTripStartDateLabel" style="margin-bottom:0;">Tanggal Dinas</label>
-                    </div>
+                    <label class="form-label" id="reportTripStartDateLabel">Tanggal Dinas</label>
                     <input type="date" id="reportTripStartDate" class="form-input form-input-sm" onchange="window.reportBuilder.onTripDatesChange('tripStart')" title="Otomatis menyinkronkan Tanggal SPT & Tanggal Laporan">
                   </div>
                   <div class="form-group" id="reportTripEndDateGroup" style="display:none;">
@@ -335,11 +333,11 @@
                   </div>
                   <div class="form-group">
                     <label class="form-label">Jam Mulai (WIB)</label>
-                    <input type="time" step="1" id="reportTripStartTime" class="form-input form-input-sm font-mono" value="09:14:23">
+                    <input type="time" step="1" id="reportTripStartTime" class="form-input form-input-sm font-mono" value="09:14:23" onchange="window.reportBuilder?.onTripTimesChange()" oninput="window.reportBuilder?.onTripTimesChange()">
                   </div>
                   <div class="form-group">
                     <label class="form-label">Jam Selesai (WIB)</label>
-                    <input type="time" step="1" id="reportTripEndTime" class="form-input form-input-sm font-mono" value="15:47:38">
+                    <input type="time" step="1" id="reportTripEndTime" class="form-input form-input-sm font-mono" value="15:47:38" onchange="window.reportBuilder?.onTripTimesChange()" oninput="window.reportBuilder?.onTripTimesChange()">
                   </div>
                 </div>
 
@@ -511,6 +509,20 @@
                 </div>
               </div>
 
+              <!-- MULTI-DESA / KABUPATEN STAMP BOXES (KHUSUS MODE STEMPEL FOTO) -->
+              <div id="stampMultiLocationSection" class="stamp-multi-location-section" style="display:none;">
+                <div class="stamp-multi-header">
+                  <div>
+                    <div class="stamp-multi-title">Kotak Wilayah &amp; Upload Foto</div>
+                    <div class="stamp-multi-sub">Unggah atau seret foto ke masing-masing kotak Desa/Kabupaten. Tanggal &amp; jam menyesuaikan otomatis secara merata.</div>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnAddStampBox" onclick="window.reportBuilder.addStampBox()" title="Tambah kotak desa / kecamatan / kabupaten baru">
+                    + Tambah Kotak Desa/Kab
+                  </button>
+                </div>
+                <div id="stampBoxesContainer" class="stamp-boxes-grid"></div>
+              </div>
+
               <!-- BATCH ACTION BAR LENGKAP & RAPI -->
               <div class="doc-batch-bar" id="reportBatchBar" style="position:relative; z-index:40; overflow:visible; padding:6px 10px; margin-bottom:8px; background:rgba(255,255,255,0.02); border:1px solid var(--border-color); border-radius:6px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
                 <div class="doc-batch-left" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -592,10 +604,10 @@
                     <span>Hapus Foto (<span id="reportDeleteSelectedCount">0</span>)</span>
                   </button>
 
-                  <div style="width:1px; height:14px; background:rgba(255,255,255,0.12); margin:0 2px;"></div>
+                  <div style="width:1px; height:14px; background:rgba(255,255,255,0.12); margin:0 2px;" id="reportViewModeDivider"></div>
 
                   <!-- Group 4: Toggle Tampilan (Simulasi Tabel Word vs Kartu Grid) -->
-                  <div class="view-mode-toggle" style="display:inline-flex; align-items:center; background:rgba(15,23,42,0.65); padding:2px; border-radius:5px; border:1px solid rgba(255,255,255,0.12);">
+                  <div class="view-mode-toggle" id="reportViewModeToggle" style="display:inline-flex; align-items:center; background:rgba(15,23,42,0.65); padding:2px; border-radius:5px; border:1px solid rgba(255,255,255,0.12);">
                     <button type="button" class="btn btn-xs btn-active" id="btnViewModeTable" onclick="window.reportBuilder.setPhotoViewMode('table')" title="Tampilan Simulasi Tabel 2 Kolom Dokumen Word (.docx)" style="display:flex; align-items:center; gap:4px; padding:2px 7px; font-size:0.68rem; font-weight:600;">
                       <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="12" y1="9" x2="12" y2="21"/></svg>
                       <span>Simulasi Tabel Word</span>

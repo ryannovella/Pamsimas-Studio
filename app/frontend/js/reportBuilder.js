@@ -39,8 +39,24 @@ export class ReportBuilder {
     this._masterViewList = [];
     this.villageAutocompletes = new Map();
     this.quickAutocompletes = new Map();
+    this.stampBoxAutocompletes = new Map();
     this.kabupatenAutocomplete = null;
     this.personelAutocomplete = null;
+    this.stampBoxes = [
+      {
+        id: 'sbox_1',
+        desa: '',
+        kecamatan: '',
+        kabupaten: '',
+        dusun: '',
+        lat: '',
+        lon: '',
+        customAddress: ''
+      }
+    ];
+    this.stampBoxScheduleSummary = new Map();
+    this.draggedPhotoId = null;
+    this.draggedFromBoxId = null;
     this.villages = [
       {
         id: 'v_init',
@@ -241,6 +257,9 @@ export class ReportBuilder {
     this.initKabupatenAutocomplete();
     this.initQuickLocationAutocompletes();
     this.initVillageAutocompletes();
+    if (this.studioMode === 'stamp') {
+      this.initStampBoxAutocompletes();
+    }
     if (this.villages && this.villages.length > 0) {
       this.renderVillages();
     }
@@ -574,6 +593,76 @@ export class ReportBuilder {
         `;
       },
       onSelect: (kab) => this.onSelectQuickKab(kab)
+    });
+  }
+
+  initStampBoxAutocompletes() {
+    if (!this.stampBoxAutocompletes) {
+      this.stampBoxAutocompletes = new Map();
+    } else {
+      this.stampBoxAutocompletes.forEach(ac => ac.destroy());
+      this.stampBoxAutocompletes.clear();
+    }
+    if (!this.stampBoxes || this.stampBoxes.length === 0) return;
+
+    const bindBoxAc = (key, inputEl, config) => {
+      if (!inputEl) return;
+      const ac = new Autocomplete({
+        input: inputEl,
+        minChars: 0,
+        maxResults: 15,
+        ...config
+      });
+      this.stampBoxAutocompletes.set(key, ac);
+    };
+
+    this.stampBoxes.forEach(box => {
+      const desaEl = document.getElementById(`sboxDesa_${box.id}`);
+      const kecEl = document.getElementById(`sboxKec_${box.id}`);
+      const kabEl = document.getElementById(`sboxKab_${box.id}`);
+
+      bindBoxAc(`desa_${box.id}`, desaEl, {
+        getItems: (query) => this.searchVillages(query, box.kabupaten || null),
+        renderItem: (item, query) => {
+          const qClean = (query || '').trim().replace(/^desa\s+/i, '');
+          const kabClean = (item.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+          return `
+            <div class="autocomplete-item-main">
+              <span>Desa <strong>${highlightText(item.desa, qClean)}</strong></span>
+            </div>
+            <div class="autocomplete-item-sub">
+              <span>Kecamatan ${highlightText(item.kecamatan, qClean)}${kabClean ? ' • Kab. ' + kabClean : ''}</span>
+            </div>
+          `;
+        },
+        onSelect: (item) => this.onSelectStampBoxDesa(box.id, item)
+      });
+
+      bindBoxAc(`kec_${box.id}`, kecEl, {
+        getItems: (query) => this.searchKecamatans(query, box.kabupaten || null),
+        renderItem: (kec, query) => {
+          const qClean = (query || '').trim().replace(/^kec(?:amatan)?\s+/i, '');
+          return `
+            <div class="autocomplete-item-main">
+              <span>Kecamatan <strong>${highlightText(kec, qClean)}</strong></span>
+            </div>
+          `;
+        },
+        onSelect: (kec) => this.onSelectStampBoxKec(box.id, kec)
+      });
+
+      bindBoxAc(`kab_${box.id}`, kabEl, {
+        getItems: (query) => this.searchKabupatens(query, { excludeSelected: false }),
+        renderItem: (kab, query) => {
+          const qClean = (query || '').trim().replace(/^(?:kabupaten|kota)\s*/i, '');
+          return `
+            <div class="autocomplete-item-main">
+              <span>Kabupaten <strong>${highlightText(kab, qClean)}</strong></span>
+            </div>
+          `;
+        },
+        onSelect: (kab) => this.onSelectStampBoxKab(box.id, kab)
+      });
     });
   }
 
@@ -1285,8 +1374,17 @@ export class ReportBuilder {
     if (btnDocx) btnDocx.style.display = isStamp ? 'none' : 'flex';
     if (btnStampDl) btnStampDl.style.display = isStamp ? 'flex' : 'none';
 
+    const stampMultiSection = document.getElementById('stampMultiLocationSection');
+    const mainDropZone = document.getElementById('reportPhotoDropZone');
+    const viewModeToggle = document.getElementById('reportViewModeToggle');
+    const viewModeDivider = document.getElementById('reportViewModeDivider');
+    if (stampMultiSection) stampMultiSection.style.display = isStamp ? 'block' : 'none';
+    if (mainDropZone) mainDropZone.style.display = isStamp ? 'none' : 'flex';
+    if (viewModeToggle) viewModeToggle.style.display = isStamp ? 'none' : 'inline-flex';
+    if (viewModeDivider) viewModeDivider.style.display = isStamp ? 'none' : 'block';
+
     if (isStamp) {
-      this.setQuickPanelOpen(true);
+      this.setQuickPanelOpen(false);
 
       const sInput = document.getElementById('reportTripStartDate');
       if (!this.tripStartDate && (!sInput || !sInput.value)) {
@@ -1306,8 +1404,57 @@ export class ReportBuilder {
         this.syncDateInputColor(this.quickDate);
       }
 
+      if (!this.stampBoxes || this.stampBoxes.length === 0) {
+        this.stampBoxes = [{ id: 'sbox_1', desa: '', kecamatan: '', kabupaten: '', dusun: '', lat: '', lon: '', customAddress: '' }];
+      }
+      const firstBox = this.stampBoxes[0];
+      if (!firstBox.desa) {
+        const seedVillage = this.villages.find(v => v.desa && v.desa.trim());
+        const quickLoc = this.getEffectiveQuickLocation();
+        if (quickLoc.desa || quickLoc.kecamatan || quickLoc.kabupaten) {
+          firstBox.desa = quickLoc.desa;
+          firstBox.kecamatan = quickLoc.kecamatan;
+          firstBox.kabupaten = quickLoc.kabupaten;
+          firstBox.lat = quickLoc.lat;
+          firstBox.lon = quickLoc.lon;
+        } else if (seedVillage) {
+          firstBox.desa = seedVillage.desa || '';
+          firstBox.kecamatan = seedVillage.kecamatan || '';
+          firstBox.kabupaten = (seedVillage.kabupaten || this.getVillageKabupaten(seedVillage) || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+        }
+      }
+
+      const validBoxIds = new Set(this.stampBoxes.map(b => b.id));
+      this.photos.forEach(p => {
+        if (!p.stampBoxId || !validBoxIds.has(p.stampBoxId)) {
+          p.stampBoxId = firstBox.id;
+        }
+      });
+
       this.setPhotoViewMode('grid');
+      if (this.photos.length > 0 && !this.lockedSegments.photos) {
+        this.autoGenerateAllTimestamps(true);
+      }
     } else {
+      const filledBoxes = (this.stampBoxes || []).filter(b => b.desa && b.desa.trim());
+      const hasNamedVillages = this.villages.some(v => v.desa && v.desa.trim());
+      if (!hasNamedVillages && filledBoxes.length > 0 && !this.lockedSegments.villages) {
+        this.villages = filledBoxes.map((b, idx) => ({
+          id: `v_sync_${idx + 1}`,
+          desa: b.desa,
+          kecamatan: b.kecamatan || '',
+          kabupaten: b.kabupaten || this.kabupatens[0] || '',
+          notes: '',
+          narrative: ''
+        }));
+        filledBoxes.forEach(b => {
+          if (b.kabupaten && !this.kabupatens.some(k => k.toLowerCase() === b.kabupaten.toLowerCase())) {
+            this.addKabupaten(b.kabupaten);
+          }
+        });
+        this.renderVillages();
+        this.updateQuickVillageTargetOptions();
+      }
       this.setQuickPanelOpen(false);
       this.setPhotoViewMode('table');
     }
@@ -1322,8 +1469,15 @@ export class ReportBuilder {
     const el = document.getElementById('reportTitlePreview');
     if (el) {
       if (this.studioMode === 'stamp') {
-        const qDesa = (this.quickDesa?.value || '').trim();
-        el.textContent = qDesa ? `Stempel Foto — Desa ${qDesa}` : 'Stempel Timestamp & Geotag Foto';
+        const namedBoxes = (this.stampBoxes || []).filter(b => b.desa && b.desa.trim());
+        if (namedBoxes.length === 1) {
+          el.textContent = `Stempel Foto — Desa ${namedBoxes[0].desa}`;
+        } else if (namedBoxes.length > 1) {
+          el.textContent = `Stempel Foto — ${namedBoxes.length} Desa/Lokasi`;
+        } else {
+          const qDesa = (this.quickDesa?.value || '').trim();
+          el.textContent = qDesa ? `Stempel Foto — Desa ${qDesa}` : 'Stempel Timestamp & Geotag Foto';
+        }
         return;
       }
       if (this.kabupatens.length === 1) {
@@ -1363,7 +1517,7 @@ export class ReportBuilder {
       if (eInput) eInput.value = '';
       this.tripEndDate = '';
     } else {
-      if (endGroup) endGroup.style.display = 'block';
+      if (endGroup) endGroup.style.display = 'flex';
       if (startLabel) startLabel.textContent = 'Tgl Mulai Dinas';
 
       if (triggerChange && !this.lockedSegments.administrasi) {
@@ -1571,10 +1725,14 @@ export class ReportBuilder {
     this.updateTripDurationBadge();
     this.updatePhotoUploadState();
 
-    if (this.areAllDatesFilled() && this.photos.length > 0 && !this.lockedSegments.photos) {
-      const validVillages = this.villages.filter(v => v.desa && v.desa.trim());
-      if (this.studioMode === 'stamp' || validVillages.length > 0) {
-        this.autoGenerateAllTimestamps(true);
+    if (this.areAllDatesFilled() && !this.lockedSegments.photos) {
+      if (this.photos.length > 0) {
+        const validVillages = this.villages.filter(v => v.desa && v.desa.trim());
+        if (this.studioMode === 'stamp' || validVillages.length > 0) {
+          this.autoGenerateAllTimestamps(true, { preserveBoxInputs: this.studioMode === 'stamp' });
+        }
+      } else if (this.studioMode === 'stamp') {
+        this.refreshStampBoxesHeaderOnly();
       }
     }
 
@@ -1663,9 +1821,37 @@ export class ReportBuilder {
     if (showToast) {
       this.showToast(`Rentang jam kegiatan disesuaikan: ${tStartStr.slice(0, 5)} - ${tEndStr.slice(0, 5)} WIB.`, 'info');
     }
+
+    if (this.studioMode === 'stamp' && !this.lockedSegments.photos) {
+      if (this.photos.length > 0) {
+        this.autoGenerateAllTimestamps(true, { preserveBoxInputs: true });
+      } else {
+        this.renderStampBoxes();
+      }
+    }
   }
 
-  autoGenerateAllTimestamps(silent = false) {
+  onTripTimesChange() {
+    const tStart = document.getElementById('reportTripStartTime');
+    const tEnd = document.getElementById('reportTripEndTime');
+    if (tStart && tStart.value) {
+      this.tripStartTime = tStart.value;
+      if (this.quickTime) this.quickTime.value = tStart.value;
+    }
+    if (tEnd && tEnd.value) {
+      this.tripEndTime = tEnd.value;
+      if (this.quickEndTime) this.quickEndTime.value = tEnd.value;
+    }
+    if (this.studioMode === 'stamp' && !this.lockedSegments.photos) {
+      if (this.photos.length > 0) {
+        this.autoGenerateAllTimestamps(true, { preserveBoxInputs: true });
+      } else {
+        this.refreshStampBoxesHeaderOnly();
+      }
+    }
+  }
+
+  autoGenerateAllTimestamps(silent = false, options = {}) {
     if (this.lockedSegments.photos) {
       if (!silent) this.showToast('Segmen Foto sedang terkunci. Buka kunci segmen foto terlebih dahulu untuk memperbarui.', 'warning');
       return;
@@ -1682,28 +1868,6 @@ export class ReportBuilder {
     const isStampMode = (this.studioMode === 'stamp');
     const quickLoc = this.getEffectiveQuickLocation();
 
-    let validVillages = this.villages.filter(v => v.desa && v.desa.trim());
-    if (isStampMode) {
-      if (quickLoc.desa || quickLoc.kecamatan || quickLoc.kabupaten) {
-        validVillages = [{
-          desa: quickLoc.desa,
-          kecamatan: quickLoc.kecamatan,
-          kabupaten: quickLoc.kabupaten
-        }];
-      } else if (validVillages.length === 0) {
-        validVillages = [{ desa: '', kecamatan: '', kabupaten: '' }];
-      }
-    } else if (validVillages.length === 0) {
-      if (!silent) this.showToast('Harap isi minimal satu nama desa terlebih dahulu.', 'warning');
-      return;
-    }
-
-    validVillages.forEach(v => {
-      if (!v.kabupaten || !v.kabupaten.trim()) {
-        v.kabupaten = isStampMode ? quickLoc.kabupaten : this.getVillageKabupaten(v);
-      }
-    });
-
     const sInput = document.getElementById('reportTripStartDate');
     const eInput = document.getElementById('reportTripEndDate');
     const tStart = document.getElementById('reportTripStartTime');
@@ -1715,6 +1879,31 @@ export class ReportBuilder {
       : startIso;
     const startTimeStr = tStart?.value || this.tripStartTime || '09:14:23';
     const endTimeStr = tEnd?.value || this.tripEndTime || '15:47:38';
+
+    if (isStampMode) {
+      this._applyStampBoxesSchedule({
+        startIso,
+        endIso,
+        startTimeStr,
+        endTimeStr,
+        quickLoc,
+        silent,
+        preserveBoxInputs: !!options.preserveBoxInputs
+      });
+      return;
+    }
+
+    const validVillages = this.villages.filter(v => v.desa && v.desa.trim());
+    if (validVillages.length === 0) {
+      if (!silent) this.showToast('Harap isi minimal satu nama desa terlebih dahulu.', 'warning');
+      return;
+    }
+
+    validVillages.forEach(v => {
+      if (!v.kabupaten || !v.kabupaten.trim()) {
+        v.kabupaten = this.getVillageKabupaten(v);
+      }
+    });
 
     const villageIndexByKey = new Map();
     validVillages.forEach((v, vIdx) => {
@@ -1769,48 +1958,21 @@ export class ReportBuilder {
 
       photo.timeStr = item.timeStr;
       photo.time_str = item.timeStr;
-      if (isStampMode) {
-        if (targetVillage.desa) photo.desa = targetVillage.desa;
-        if (targetVillage.kecamatan) photo.kecamatan = targetVillage.kecamatan;
-        if (targetVillage.kabupaten) photo.kabupaten = targetVillage.kabupaten.replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
-        if (quickLoc.dusun) photo.dusun = quickLoc.dusun;
-        photo.provinsi = quickLoc.provinsi || 'Jawa Tengah';
-        if (quickLoc.customAddress) photo.customAddress = quickLoc.customAddress;
-        photo.address_mode = quickLoc.addressMode;
-        photo.font_scale = quickLoc.fontScale;
-      } else {
-        photo.desa = targetVillage.desa || photo.desa || '';
-        photo.kecamatan = targetVillage.kecamatan || photo.kecamatan || '';
-        const resolvedKab = (targetVillage.kabupaten || this.getVillageKabupaten(targetVillage) || this.kabupatens[0] || 'Magelang').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
-        photo.kabupaten = resolvedKab;
-        photo.provinsi = 'Jawa Tengah';
-      }
+      photo.desa = targetVillage.desa || photo.desa || '';
+      photo.kecamatan = targetVillage.kecamatan || photo.kecamatan || '';
+      const resolvedKab = (targetVillage.kabupaten || this.getVillageKabupaten(targetVillage) || this.kabupatens[0] || 'Magelang').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+      photo.kabupaten = resolvedKab;
+      photo.provinsi = 'Jawa Tengah';
 
-      if (item.isoDate && !isStampMode) {
+      if (item.isoDate) {
         targetVillage.survey_date = item.isoDate;
         targetVillage.tanggal = item.isoDate;
       }
 
-      if (isStampMode && quickLoc.lat && quickLoc.lon) {
-        if (quickLoc.doGpsJitter) {
-          const jittered = applyGpsJitter(quickLoc.lat, quickLoc.lon, 5, 2000);
-          photo.lat = jittered.lat;
-          photo.lon = jittered.lon;
-        } else {
-          photo.lat = quickLoc.lat;
-          photo.lon = quickLoc.lon;
-        }
-      } else {
-        const baseCoords = this.getVillageCoordinates(photo.desa, photo.kabupaten);
-        if (!isStampMode || quickLoc.doGpsJitter) {
-          const jittered = applyGpsJitter(baseCoords.lat, baseCoords.lon, 5, 2000);
-          photo.lat = jittered.lat;
-          photo.lon = jittered.lon;
-        } else {
-          photo.lat = baseCoords.lat;
-          photo.lon = baseCoords.lon;
-        }
-      }
+      const baseCoords = this.getVillageCoordinates(photo.desa, photo.kabupaten);
+      const jittered = applyGpsJitter(baseCoords.lat, baseCoords.lon, 5, 2000);
+      photo.lat = jittered.lat;
+      photo.lon = jittered.lon;
 
       photo.alreadyStamped = false;
       photo.is_original = false;
@@ -1825,6 +1987,425 @@ export class ReportBuilder {
     if (!silent) {
       this.showToast(`Waktu dan koordinat (radius 5m – 2km) berhasil diterapkan ke ${this.photos.length} foto.`, 'success');
     }
+  }
+
+  _applyStampBoxesSchedule({ startIso, endIso, startTimeStr, endTimeStr, quickLoc, silent = false, preserveBoxInputs = false }) {
+    if (!this.stampBoxes || this.stampBoxes.length === 0) {
+      this.stampBoxes = [{ id: 'sbox_1', desa: '', kecamatan: '', kabupaten: '', dusun: '', lat: '', lon: '', customAddress: '' }];
+    }
+
+    const boxVillages = this.stampBoxes.map(b => ({
+      id: b.id,
+      desa: (b.desa || '').trim(),
+      kecamatan: (b.kecamatan || '').trim(),
+      kabupaten: (b.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim()
+    }));
+
+    const fallbackBoxId = this.stampBoxes[0].id;
+    const boxIndexById = new Map(this.stampBoxes.map((b, i) => [b.id, i]));
+
+    const orderedRefs = [];
+    this.stampBoxes.forEach((box, boxIdx) => {
+      this.photos.forEach(photo => {
+        const pBoxId = (photo.stampBoxId && boxIndexById.has(photo.stampBoxId)) ? photo.stampBoxId : fallbackBoxId;
+        if (pBoxId === box.id) {
+          photo.stampBoxId = box.id;
+          orderedRefs.push({ photo, box, boxIdx });
+        }
+      });
+    });
+
+    if (orderedRefs.length === 0) return;
+
+    const schedule = generateTripSchedule({
+      startIso,
+      endIso,
+      startTimeStr,
+      endTimeStr,
+      villages: boxVillages,
+      photoCount: orderedRefs.length,
+      tz: 'WIB',
+      forceReschedule: true,
+      photoVillageIndices: orderedRefs.map(r => r.boxIdx)
+    });
+
+    if (!schedule || schedule.length === 0) {
+      if (!silent) this.showToast('Gagal mengatur jadwal foto.', 'error');
+      return;
+    }
+
+    this.stampBoxScheduleSummary = new Map();
+
+    orderedRefs.forEach((ref, i) => {
+      const { photo, box } = ref;
+      const item = schedule[i] || schedule[0];
+
+      photo.timeStr = item.timeStr;
+      photo.time_str = item.timeStr;
+      photo.desa = (box.desa || '').trim();
+      photo.kecamatan = (box.kecamatan || '').trim();
+      photo.kabupaten = (box.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+      photo.dusun = (box.dusun || quickLoc.dusun || '').trim();
+      photo.provinsi = quickLoc.provinsi || 'Jawa Tengah';
+      photo.customAddress = (box.customAddress || quickLoc.customAddress || '').trim();
+      photo.address_mode = quickLoc.addressMode || 'natural';
+      photo.font_scale = quickLoc.fontScale || 1.0;
+
+      const boxLat = (box.lat || '').trim();
+      const boxLon = (box.lon || '').trim();
+      if (boxLat && boxLon) {
+        if (quickLoc.doGpsJitter) {
+          const jittered = applyGpsJitter(boxLat, boxLon, 5, 2000);
+          photo.lat = jittered.lat;
+          photo.lon = jittered.lon;
+        } else {
+          photo.lat = boxLat;
+          photo.lon = boxLon;
+        }
+      } else {
+        const baseCoords = this.getVillageCoordinates(photo.desa, photo.kabupaten);
+        if (quickLoc.doGpsJitter) {
+          const jittered = applyGpsJitter(baseCoords.lat, baseCoords.lon, 5, 2000);
+          photo.lat = jittered.lat;
+          photo.lon = jittered.lon;
+        } else {
+          photo.lat = baseCoords.lat;
+          photo.lon = baseCoords.lon;
+        }
+      }
+
+      photo.alreadyStamped = false;
+      photo.is_original = false;
+      photo.keep_original = false;
+
+      const hm = `${String(item.hours).padStart(2, '0')}:${String(item.minutes).padStart(2, '0')}`;
+      const existing = this.stampBoxScheduleSummary.get(box.id);
+      if (!existing) {
+        this.stampBoxScheduleSummary.set(box.id, {
+          isoDate: item.isoDate,
+          startHm: hm,
+          endHm: hm,
+          count: 1
+        });
+      } else {
+        existing.endHm = hm;
+        existing.count += 1;
+      }
+    });
+
+    this._fillEmptyStampBoxProjections(startIso, endIso, boxVillages);
+
+    if (preserveBoxInputs) {
+      this.refreshStampBoxesLive();
+    } else {
+      this.renderPhotos();
+    }
+    this.updateBatchBar();
+    this.updateSummaryBadge();
+    this.evaluateRealtimeAudit();
+
+    if (!silent) {
+      this.showToast(`Waktu dan koordinat berhasil diterapkan merata ke ${orderedRefs.length} foto (${this.stampBoxes.length} kotak lokasi).`, 'success');
+    }
+  }
+
+  _fillEmptyStampBoxProjections(startIso, endIso, boxVillages) {
+    const emptyBoxes = this.stampBoxes.filter(b => !this.stampBoxScheduleSummary.has(b.id));
+    if (emptyBoxes.length === 0) return;
+
+    const projSchedule = generateTripSchedule({
+      startIso,
+      endIso,
+      startTimeStr: document.getElementById('reportTripStartTime')?.value || this.tripStartTime || '09:14:23',
+      endTimeStr: document.getElementById('reportTripEndTime')?.value || this.tripEndTime || '15:47:38',
+      villages: boxVillages,
+      photoCount: boxVillages.length,
+      tz: 'WIB',
+      forceReschedule: true,
+      photoVillageIndices: boxVillages.map((_, idx) => idx)
+    });
+
+    this.stampBoxes.forEach((b, idx) => {
+      if (!this.stampBoxScheduleSummary.has(b.id)) {
+        const proj = projSchedule[idx];
+        this.stampBoxScheduleSummary.set(b.id, {
+          isoDate: proj?.isoDate || startIso,
+          startHm: '',
+          endHm: '',
+          count: 0
+        });
+      }
+    });
+  }
+
+  computeStampBoxScheduleSummary() {
+    const sInput = document.getElementById('reportTripStartDate');
+    const eInput = document.getElementById('reportTripEndDate');
+    const startIso = sInput?.value || this.tripStartDate || this._getLocalTodayIso();
+    const endIso = (this.tripMode === 'multiple') ? (eInput?.value || this.tripEndDate || startIso) : startIso;
+    const boxVillages = (this.stampBoxes || []).map(b => ({
+      id: b.id,
+      desa: (b.desa || '').trim(),
+      kecamatan: (b.kecamatan || '').trim(),
+      kabupaten: (b.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim()
+    }));
+    this.stampBoxScheduleSummary = new Map();
+    if (boxVillages.length > 0) {
+      this._fillEmptyStampBoxProjections(startIso, endIso, boxVillages);
+    }
+  }
+
+  formatStampBoxBadgeText(boxId) {
+    const info = this.stampBoxScheduleSummary?.get(boxId);
+    if (!info) return 'Siap Diisi';
+    const dateShort = info.isoDate ? formatIndonesianDateOnly(info.isoDate) : '';
+    if (info.count > 0 && info.startHm) {
+      const range = info.startHm === info.endHm ? `${info.startHm} WIB` : `${info.startHm}–${info.endHm} WIB`;
+      return `${dateShort} • ${range} • ${info.count} Foto`;
+    }
+    return `${dateShort} • 0 Foto`;
+  }
+
+  refreshStampBoxesHeaderOnly() {
+    this.computeStampBoxScheduleSummary();
+    (this.stampBoxes || []).forEach(box => {
+      const badge = document.getElementById(`stampBoxBadge_${box.id}`);
+      if (badge) badge.textContent = this.formatStampBoxBadgeText(box.id);
+    });
+  }
+
+  refreshStampBoxesLive() {
+    (this.stampBoxes || []).forEach(box => {
+      const badge = document.getElementById(`stampBoxBadge_${box.id}`);
+      if (badge) badge.textContent = this.formatStampBoxBadgeText(box.id);
+    });
+    this.photos.forEach(p => {
+      this.renderCardStamp(p.id);
+      const card = document.getElementById(`reportPhotoCard_${p.id}`);
+      if (!card) return;
+      const locEl = card.querySelector('.report-card-location span');
+      const timeEl = card.querySelector('.report-card-time span');
+      const coordsEl = card.querySelector('.report-card-coords span');
+      const latF = String(p.lat || '').replace('.', ',');
+      const lonF = String(p.lon || '').replace('.', ',');
+      if (locEl) locEl.textContent = `${p.desa ? 'Desa ' + p.desa : 'Desa Belum Diatur'} ${p.kecamatan ? '(' + p.kecamatan + ')' : ''}`;
+      if (timeEl) timeEl.textContent = p.timeStr || 'Belum di-generate';
+      if (coordsEl) coordsEl.textContent = p.lat ? `${latF}, ${lonF}` : 'Koordinat menyusul';
+    });
+    this.updateDocumentTitlePreview();
+  }
+
+  addStampBox(initialData = null) {
+    const bId = 'sbox_' + Math.random().toString(36).slice(2, 9);
+    const box = {
+      id: bId,
+      desa: initialData?.desa || '',
+      kecamatan: initialData?.kecamatan || '',
+      kabupaten: initialData?.kabupaten || '',
+      dusun: initialData?.dusun || '',
+      lat: initialData?.lat || '',
+      lon: initialData?.lon || '',
+      customAddress: initialData?.customAddress || ''
+    };
+    this.stampBoxes.push(box);
+    if (this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderStampBoxes();
+    }
+    this.updateDocumentTitlePreview();
+    setTimeout(() => document.getElementById(`sboxDesa_${bId}`)?.focus(), 40);
+  }
+
+  removeStampBox(boxId) {
+    if (!this.stampBoxes || this.stampBoxes.length <= 1) {
+      this.showToast('Minimal harus ada 1 kotak wilayah.', 'warning');
+      return;
+    }
+    if (this.stampBoxAutocompletes) {
+      ['desa_', 'kec_', 'kab_'].forEach(prefix => {
+        const k = prefix + boxId;
+        if (this.stampBoxAutocompletes.has(k)) {
+          this.stampBoxAutocompletes.get(k).destroy();
+          this.stampBoxAutocompletes.delete(k);
+        }
+      });
+    }
+    const remaining = this.stampBoxes.filter(b => b.id !== boxId);
+    const fallbackId = remaining[0].id;
+    let movedCount = 0;
+    this.photos.forEach(p => {
+      if (p.stampBoxId === boxId) {
+        p.stampBoxId = fallbackId;
+        movedCount++;
+      }
+    });
+    this.stampBoxes = remaining;
+
+    if (this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderStampBoxes();
+    }
+    this.updateDocumentTitlePreview();
+    if (movedCount > 0) {
+      this.showToast(`${movedCount} foto dipindahkan ke Kotak #1 dan jadwal diperbarui otomatis.`, 'info');
+    }
+  }
+
+  onStampBoxFieldInput(boxId, field, value) {
+    const box = (this.stampBoxes || []).find(b => b.id === boxId);
+    if (!box) return;
+    box[field] = value;
+
+    if (field === 'desa') {
+      const match = this.getLocationMatch(value, box.kabupaten || null);
+      if (match) {
+        if (match.kecamatan) {
+          box.kecamatan = match.kecamatan;
+          const kecEl = document.getElementById(`sboxKec_${boxId}`);
+          if (kecEl) kecEl.value = match.kecamatan;
+        }
+        if (match.kabupaten) {
+          const kabClean = match.kabupaten.replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+          box.kabupaten = kabClean;
+          const kabEl = document.getElementById(`sboxKab_${boxId}`);
+          if (kabEl) kabEl.value = kabClean;
+        }
+        if (match.lat && match.lon && match.lat !== '-7.500000') {
+          box.lat = String(match.lat);
+          box.lon = String(match.lon);
+        } else {
+          box.lat = '';
+          box.lon = '';
+        }
+      }
+    } else if (field === 'kecamatan') {
+      const clean = (value || '').trim().toLowerCase().replace(/^kec(?:amatan)?\s+/, '');
+      if (clean && this.locations?.length) {
+        const match = this.locations.find(l => (l.kecamatan || '').trim().toLowerCase() === clean);
+        if (match && match.kabupaten && !box.kabupaten.trim()) {
+          const kabClean = match.kabupaten.replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+          box.kabupaten = kabClean;
+          const kabEl = document.getElementById(`sboxKab_${boxId}`);
+          if (kabEl) kabEl.value = kabClean;
+        }
+      }
+    } else if (field === 'kabupaten') {
+      box.kabupaten = (value || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+      box.lat = '';
+      box.lon = '';
+    }
+
+    if (this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true, { preserveBoxInputs: true });
+    } else {
+      this.refreshStampBoxesHeaderOnly();
+      this.updateDocumentTitlePreview();
+    }
+  }
+
+  onSelectStampBoxDesa(boxId, item) {
+    const box = (this.stampBoxes || []).find(b => b.id === boxId);
+    if (!box || !item) return;
+    box.desa = item.desa || '';
+    box.kecamatan = item.kecamatan || '';
+    box.kabupaten = (item.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+
+    const exactLoc = (this.locations || []).find(l =>
+      (l.desa || '').trim().toLowerCase() === box.desa.trim().toLowerCase() &&
+      (l.kecamatan || '').trim().toLowerCase() === box.kecamatan.trim().toLowerCase() &&
+      (l.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim().toLowerCase() === box.kabupaten.toLowerCase()
+    ) || this.getLocationMatch(box.desa, box.kabupaten);
+
+    if (exactLoc && exactLoc.lat && exactLoc.lon && exactLoc.lat !== '-7.500000') {
+      box.lat = String(exactLoc.lat);
+      box.lon = String(exactLoc.lon);
+    } else {
+      box.lat = '';
+      box.lon = '';
+    }
+
+    const dEl = document.getElementById(`sboxDesa_${boxId}`);
+    const kEl = document.getElementById(`sboxKec_${boxId}`);
+    const kbEl = document.getElementById(`sboxKab_${boxId}`);
+    if (dEl) dEl.value = box.desa;
+    if (kEl) kEl.value = box.kecamatan;
+    if (kbEl) kbEl.value = box.kabupaten;
+
+    if (this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true, { preserveBoxInputs: true });
+    } else {
+      this.refreshStampBoxesHeaderOnly();
+      this.updateDocumentTitlePreview();
+    }
+  }
+
+  onSelectStampBoxKec(boxId, kec) {
+    const box = (this.stampBoxes || []).find(b => b.id === boxId);
+    if (!box) return;
+    const kEl = document.getElementById(`sboxKec_${boxId}`);
+    if (kEl) kEl.value = kec || '';
+    this.onStampBoxFieldInput(boxId, 'kecamatan', kec || '');
+  }
+
+  onSelectStampBoxKab(boxId, kab) {
+    const kabClean = (kab || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+    const kbEl = document.getElementById(`sboxKab_${boxId}`);
+    if (kbEl) kbEl.value = kabClean;
+    this.onStampBoxFieldInput(boxId, 'kabupaten', kabClean);
+  }
+
+  openStampBoxMapPicker(boxId) {
+    if (typeof window.openMapPicker !== 'function') return;
+    window.openMapPicker(null, null, (lat, lon, addr) => {
+      this.applyMapToStampBox(boxId, lat, lon, addr);
+    }, 'stampBox');
+  }
+
+  applyMapToStampBox(boxId, lat, lon, addr = {}) {
+    const box = (this.stampBoxes || []).find(b => b.id === boxId);
+    if (!box) return;
+    if (addr.desa) box.desa = addr.desa;
+    if (addr.kec) box.kecamatan = addr.kec;
+    if (addr.kab) box.kabupaten = addr.kab.replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+    if (addr.dusun) box.dusun = addr.dusun;
+    if (addr.full) box.customAddress = addr.full;
+    box.lat = String(lat);
+    box.lon = String(lon);
+
+    if (this.photos.length > 0 && !this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderStampBoxes();
+    }
+    this.updateDocumentTitlePreview();
+    this.showToast(`Lokasi Kotak diperbarui dari peta (${box.desa || lat}).`, 'success');
+  }
+
+  movePhotosToStampBox(photoIds, targetBoxId) {
+    if (!photoIds || photoIds.length === 0) return;
+    const targetBox = (this.stampBoxes || []).find(b => b.id === targetBoxId);
+    if (!targetBox) return;
+
+    const idSet = new Set(photoIds);
+    let changed = 0;
+    this.photos.forEach(p => {
+      if (idSet.has(p.id) && p.stampBoxId !== targetBoxId) {
+        p.stampBoxId = targetBoxId;
+        changed++;
+      }
+    });
+
+    if (changed === 0) return;
+
+    if (!this.lockedSegments.photos) {
+      this.autoGenerateAllTimestamps(true);
+    } else {
+      this.renderStampBoxes();
+    }
+    const label = targetBox.desa ? `Desa ${targetBox.desa}` : `Kotak #${this.stampBoxes.findIndex(b => b.id === targetBoxId) + 1}`;
+    this.showToast(`${changed} foto dipindahkan ke ${label}. Jadwal disesuaikan otomatis.`, 'success');
   }
 
   getVillageCoordinates(desaName, kabName) {
@@ -2244,10 +2825,10 @@ export class ReportBuilder {
 
   onTimeModeChange(mode) {
     if (this.quickEndDateGroup) {
-      this.quickEndDateGroup.style.display = (mode === 'multiday') ? 'block' : 'none';
+      this.quickEndDateGroup.style.display = (mode === 'multiday') ? 'flex' : 'none';
     }
     if (this.quickEndTimeGroup) {
-      this.quickEndTimeGroup.style.display = (mode === 'multiday') ? 'block' : 'none';
+      this.quickEndTimeGroup.style.display = (mode === 'multiday') ? 'flex' : 'none';
     }
     const labelDate = document.getElementById('reportQuickDateLabel');
     if (labelDate) {

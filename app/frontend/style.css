@@ -2895,8 +2895,26 @@ input[type="file"]::file-selector-button:hover {
 
 .trip-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.trip-grid .form-group {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.trip-grid .form-group label {
+  margin-bottom: 0;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.trip-grid .form-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 34px;
 }
 
 .trip-footer {
@@ -3814,6 +3832,170 @@ input[type="radio"] {
 .studio-main-grid.stamp-only-mode #reportPhotosGrid {
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
   max-height: none !important;
+}
+
+/* Multi-Desa / Kabupaten Isolated Stamp Boxes */
+.stamp-multi-location-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.stamp-multi-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stamp-multi-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main, #f8fafc);
+}
+
+.stamp-multi-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted, #94a3b8);
+  margin-top: 2px;
+}
+
+.stamp-boxes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.stamp-boxes-grid.single-box {
+  grid-template-columns: 1fr;
+}
+
+.stamp-location-box {
+  background: rgba(15, 23, 42, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius-md, 8px);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.stamp-location-box.stamp-box-drag-over {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.08);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+.stamp-box-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.stamp-box-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.stamp-box-index {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.stamp-box-schedule-badge {
+  font-size: 0.68rem;
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+}
+
+.stamp-box-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stamp-box-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .stamp-boxes-grid {
+    grid-template-columns: 1fr;
+  }
+  .stamp-box-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.stamp-box-field {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.stamp-box-field label {
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--text-dim, #94a3b8);
+}
+
+.stamp-box-dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px dashed rgba(56, 189, 248, 0.35);
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.04);
+  color: var(--text-muted, #94a3b8);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+}
+
+.stamp-box-dropzone:hover {
+  border-color: rgba(56, 189, 248, 0.75);
+  background: rgba(56, 189, 248, 0.1);
+  color: #e2e8f0;
+}
+
+.stamp-box-photos-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.stamp-box-empty-hint {
+  font-size: 0.7rem;
+  color: var(--text-dim, #64748b);
+  text-align: center;
+  padding: 6px 0 2px;
 }
 
 
