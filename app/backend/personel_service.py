@@ -13,15 +13,19 @@ import requests
 
 from app.backend.config import BASE_DIR, reload_env_vars
 from app.backend.logger import log_error
-from app.backend.report_generator import (
+from app.backend.ai_narrative import (
     DEFAULT_API_KEY,
     DEFAULT_FALLBACK_API_KEY,
+    _BUILTIN_FALLBACK_KEY,
+)
+from app.backend.text_sanitizer import (
     KNOWN_BACK_TITLES_SET,
     KNOWN_FRONT_TITLES,
-    _BUILTIN_FALLBACK_KEY,
     normalize_personel_title,
 )
 from app.backend.updater import _is_cloud_environment, _is_git_repository
+
+_HTTP_SESSION = requests.Session()
 
 LOCAL_PERSONEL_FILE = os.path.join(BASE_DIR, "data", "Nama Personel.txt")
 GITHUB_OWNER = os.environ.get("PERSONEL_GITHUB_OWNER", "ryannovella").strip()
@@ -131,7 +135,7 @@ def _fetch_from_github_data_store() -> Tuple[Optional[List[str]], Optional[str],
     token = _get_github_token()
     url = f"{_github_contents_url()}?ref={quote(GITHUB_BRANCH)}"
     try:
-        resp = requests.get(url, headers=_github_headers(token), timeout=8)
+        resp = _HTTP_SESSION.get(url, headers=_github_headers(token), timeout=8)
         if resp.status_code == 200:
             data = resp.json()
             raw_b64 = (data.get("content") or "").replace("\n", "")
@@ -164,7 +168,7 @@ def _commit_to_github_data_store(
         payload["sha"] = sha
 
     try:
-        resp = requests.put(
+        resp = _HTTP_SESSION.put(
             _github_contents_url(),
             headers=_github_headers(token),
             json=payload,
@@ -379,7 +383,7 @@ def _call_gemini_kbbi_check(raw_name: str, local_normalized: str) -> Optional[Di
         for model in models:
             url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
             try:
-                resp = requests.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=8)
+                resp = _HTTP_SESSION.post(url, json=payload, headers={"Content-Type": "application/json"}, timeout=8)
                 if resp.status_code != 200:
                     if resp.status_code in (400, 401, 402, 403, 429):
                         break
@@ -490,8 +494,6 @@ def validate_personel_input(raw_name: str) -> Optional[str]:
     return None
 
 
-def add_personel_entry(raw_name: str, force: bool = False, use_ai: bool = True) -> Tuple[int, Dict[str, Any]]:
-    """Normalizes, checks duplicates, saves locally, and syncs permanently to GitHub data-store."""
 def _load_latest_names_locked() -> Tuple[List[str], Optional[str]]:
     """Loads latest personnel list from remote data-store, local git, or local disk (caller holds lock)."""
     remote_names, remote_sha, _ = _fetch_from_github_data_store()

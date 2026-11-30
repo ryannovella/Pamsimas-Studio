@@ -186,6 +186,14 @@ export const INDONESIAN_HOLIDAYS = new Set([
   '2027-06-06', '2027-08-15', '2027-08-17', '2027-12-25',
 ]);
 
+export function setIndonesianHolidays(holidayList) {
+  if (!Array.isArray(holidayList) || holidayList.length === 0) return;
+  INDONESIAN_HOLIDAYS.clear();
+  for (const h of holidayList) {
+    if (h) INDONESIAN_HOLIDAYS.add(String(h).slice(0, 10));
+  }
+}
+
 export function isIndonesianHoliday(isoStr) {
   if (!isoStr) return false;
   return INDONESIAN_HOLIDAYS.has(String(isoStr).slice(0, 10));
@@ -244,19 +252,6 @@ export function getIndonesianDayName(isoDate) {
   const parts = isoDate.split('-').map(Number);
   const dateObj = new Date(parts[0], parts[1] - 1, parts[2]);
   return INDO_DAYS[dateObj.getDay()];
-}
-
-/**
- * Generates an authentic non-round second offset:
- * Strictly avoids multiples of 5 (never ends in 0 or 5; e.g. produces 18, 23, 37, 42, 54, etc.)
- */
-export function getRandomNonRoundSeconds(minSec = 17, maxSec = 74) {
-  const pool = [];
-  for (let s = minSec; s <= maxSec; s++) {
-    if (s % 5 !== 0) pool.push(s);
-  }
-  if (pool.length === 0) return 23;
-  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 /**

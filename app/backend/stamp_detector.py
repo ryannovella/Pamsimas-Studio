@@ -197,31 +197,3 @@ def detect_timestamp(source: Union[str, bytes, Image.Image, np.ndarray]) -> Dict
         "shadowed_pixels": int(shadowed_count),
         "suggested_crop_bottom": float(suggested_crop_bottom)
     }
-
-def crop_image_bottom(source: Union[str, bytes, Image.Image], crop_bottom_pct: float = 0.18) -> Tuple[Image.Image, bytes]:
-    """
-    Crops the bottom proportion of an image (e.g. 0.18 = remove bottom 18%),
-    returning both the cropped PIL Image and JPEG bytes.
-    """
-    if isinstance(source, str):
-        pil_img = Image.open(source)
-    elif isinstance(source, bytes):
-        pil_img = Image.open(io.BytesIO(source))
-    elif isinstance(source, Image.Image):
-        pil_img = source.copy()
-    else:
-        raise TypeError(f"Unsupported source for cropping: {type(source)}")
-
-    w, h = pil_img.size
-    crop_pct = max(0.02, min(0.45, float(crop_bottom_pct)))
-    new_h = int(round(h * (1.0 - crop_pct)))
-
-    if pil_img.mode in ("RGBA", "P"):
-        pil_img = pil_img.convert("RGB")
-
-    cropped = pil_img.crop((0, 0, w, new_h))
-    buf = io.BytesIO()
-    cropped.save(buf, format="JPEG", quality=95)
-    img_bytes = buf.getvalue()
-
-    return cropped, img_bytes

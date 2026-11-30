@@ -1,37 +1,30 @@
 import os
 import io
 import json
-import zipfile
 import uuid
-import shutil
 import re
 import base64
+import zipfile
+import threading
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 from bottle import Bottle, request, response, static_file, run, BaseRequest
 from PIL import Image
 
-# Allow up to 100MB payload for large photo uploads and base64 payloads
 BaseRequest.MEMFILE_MAX = 100 * 1024 * 1024
 
 from app.backend.config import (
-    BASE_DIR, WEB_DIR, DOCX_MEDIA_DIR, DOCX_UPLOADS_DIR,
-    OUTPUT_DIR, BACKUP_DIR, DEFAULT_DOCX, SERVER_HOST, SERVER_PORT
+    WEB_DIR, DOCX_MEDIA_DIR, DOCX_UPLOADS_DIR,
+    OUTPUT_DIR, SERVER_HOST, SERVER_PORT
 )
-from app.backend.stamper import apply_stamp, stamp_to_bytes
-from app.backend.stamp_detector import detect_timestamp, crop_image_bottom
-from app.backend.docx_service import (
-    parse_document, save_document, extract_date_range,
-    cleanup_uploads, cleanup_temp_media, cleanup_backups
-)
-from app.backend.timeline_analyzer import cluster_photos, generate_humanized_timeline
+from app.backend.stamper import stamp_to_bytes, apply_stamp
+from app.backend.docx_service import KNOWN_LOCATIONS, run_periodic_cleanup
 from app.backend.geocoding_service import reverse_geocode, search_location
 from app.backend.logger import log_error, get_recent_logs, clear_logs, ERROR_LOG_PATH
-from app.backend.report_generator import (
-    draft_village_narrative, generate_monev_docx, sanitize_pamsimas_text,
-    build_structured_monev_narrative_local, format_to_indonesian_date,
-    normalize_personel_title, get_village_kondisi_per_date, get_next_working_day
-)
+from app.backend.date_utils import INDONESIAN_HOLIDAYS, get_village_kondisi_per_date
+from app.backend.text_sanitizer import sanitize_pamsimas_text
+from app.backend.ai_narrative import draft_village_narrative
+from app.backend.report_generator import generate_monev_docx, normalize_image_aspect_ratio
 from app.backend.docx_inspector import inspect_and_import_monev_docx, merge_inspected_monev_reports
 from app.backend.updater import get_version_info, check_for_updates, apply_update, _is_cloud_environment
 from app.backend.personel_service import (
@@ -40,6 +33,20 @@ from app.backend.personel_service import (
 )
 
 app = Bottle()
+
+
+def _trigger_background_cleanup(force: bool = False):
+    is_cloud = _is_cloud_environment()
+    t = threading.Thread(
+        target=run_periodic_cleanup,
+        kwargs={"force": force, "prune_outputs": is_cloud},
+        daemon=True
+    )
+    t.start()
+
+
+_trigger_background_cleanup(force=True)
+
 
 # =========================================================
 # STATIC FILE SERVING (NO-CACHE FOR INSTANT UPDATES)
@@ -51,25 +58,30 @@ def no_cache_static(filename, root):
     res.set_header("Expires", "0")
     return res
 
+
 @app.route("/temp_media/<filepath:path>")
 def serve_temp_media(filepath):
     return no_cache_static(filepath, root=DOCX_MEDIA_DIR)
+
 
 @app.route("/")
 def index():
     return no_cache_static("index.html", root=WEB_DIR)
 
+
+@app.route("/favicon.ico")
+def serve_favicon():
+    return static_file("favicon.ico", root=WEB_DIR)
+
+
 @app.route("/style.css")
 def serve_css():
     return no_cache_static("style.css", root=WEB_DIR)
 
+
 @app.route("/js/<filepath:path>")
 def serve_js_modules(filepath):
     return no_cache_static(filepath, root=os.path.join(WEB_DIR, "js"))
-
-@app.route("/app.js")
-def serve_legacy_app_js():
-    return no_cache_static("app.js", root=os.path.join(WEB_DIR, "js"))
 
 
 # =========================================================
@@ -88,6 +100,7 @@ def api_reverse_geocode():
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/geocoding/search", method="GET")
 def api_search_location():
@@ -158,14 +171,20 @@ def stamp_single():
 @app.route("/api/logs/errors", method="GET")
 def api_get_error_logs():
     try:
-        logs = get_recent_logs(lines=100)
+        try:
+            lines_req = int(request.query.get("lines", 200))
+        except (TypeError, ValueError):
+            lines_req = 200
+        lines_req = max(10, min(1000, lines_req))
+        logs = get_recent_logs(lines=lines_req)
         response.content_type = "application/json"
         log_path = "cloud-log" if _is_cloud_environment() else ERROR_LOG_PATH
-        return json.dumps({"success": True, "logs": logs, "path": log_path})
+        return json.dumps({"success": True, "logs": logs, "path": log_path, "log_file": log_path})
     except Exception as e:
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/logs/errors", method="DELETE")
 def api_clear_error_logs():
@@ -176,11 +195,12 @@ def api_clear_error_logs():
             return json.dumps({"success": False, "error": "Penghapusan log dinonaktifkan pada mode publik."})
         clear_logs()
         response.content_type = "application/json"
-        return json.dumps({"success": True})
+        return json.dumps({"success": True, "message": "Log berhasil dibersihkan."})
     except Exception as e:
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/logs/client_error", method="POST")
 def api_log_client_error():
@@ -189,11 +209,12 @@ def api_log_client_error():
         msg = req.get("message", "Unknown frontend error")
         details = req.get("details", "")
         stack = req.get("stack", "")
-        log_error(f"FRONTEND: {msg}", f"{details}\nStack: {stack}")
+        log_error(f"FRONTEND: {msg}", details=f"{details}\nStack: {stack}")
         response.content_type = "application/json"
         return json.dumps({"success": True})
     except Exception as e:
         response.status = 500
+        response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
 
 
@@ -244,15 +265,27 @@ def api_system_apply_update():
 # =========================================================
 @app.route("/api/locations", method="GET")
 def api_get_locations():
-    """Returns master location list from data_lokasi.csv."""
+    """Returns master location list (with coordinates) and official holidays SSOT."""
     try:
-        from app.backend.docx_service import KNOWN_LOCATIONS
         response.content_type = "application/json"
-        return json.dumps({"success": True, "locations": KNOWN_LOCATIONS})
+        return json.dumps({
+            "success": True,
+            "locations": KNOWN_LOCATIONS,
+            "holidays": sorted(INDONESIAN_HOLIDAYS),
+        })
     except Exception as e:
         log_error("api_get_locations", e)
         response.status = 500
+        response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
+
+@app.route("/api/config/holidays", method="GET")
+def api_get_holidays():
+    """Returns official Indonesian national holidays list from data/holidays.json."""
+    response.content_type = "application/json"
+    return json.dumps({"success": True, "holidays": sorted(INDONESIAN_HOLIDAYS)})
+
 
 @app.route("/api/personel", method="GET")
 def api_get_personel():
@@ -271,6 +304,7 @@ def api_get_personel():
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/personel/check_kbbi", method="POST")
 def api_check_personel_kbbi():
@@ -293,6 +327,7 @@ def api_check_personel_kbbi():
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
 
+
 @app.route("/api/personel", method="POST")
 def api_add_personel():
     """Validates name via hybrid KBBI/EYD V and permanently saves locally + GitHub data-store."""
@@ -310,6 +345,7 @@ def api_add_personel():
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/personel", method="PUT")
 def api_edit_personel():
@@ -333,6 +369,7 @@ def api_edit_personel():
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
 
+
 @app.route("/api/personel", method="DELETE")
 def api_delete_personel():
     """Removes a personnel name permanently from local cache & GitHub data-store."""
@@ -350,29 +387,21 @@ def api_delete_personel():
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
 
+
 @app.route("/api/report/draft_narrative", method="POST")
 def api_report_draft_narrative():
-    """Drafts official Monev report narrative via Gemini 3.8 Flash."""
+    """Drafts official Monev report narrative via Gemini API."""
     try:
         req = request.json or {}
-        notes = req.get("notes", "")
-        desa = req.get("desa", "")
-        kecamatan = req.get("kecamatan", "")
-        kabupaten = req.get("kabupaten", "")
-        tanggal = req.get("tanggal", "")
-        tahun = req.get("tahun", "2026")
-        extra_data = req.get("extra_data", {})
-        api_key = req.get("api_key")
-
         res = draft_village_narrative(
-            notes=notes,
-            desa=desa,
-            kecamatan=kecamatan,
-            kabupaten=kabupaten,
-            tanggal=tanggal,
-            tahun=tahun,
-            extra_data=extra_data,
-            api_key=api_key
+            notes=req.get("notes", ""),
+            desa=req.get("desa", ""),
+            kecamatan=req.get("kecamatan", ""),
+            kabupaten=req.get("kabupaten", ""),
+            tanggal=req.get("tanggal", ""),
+            tahun=req.get("tahun", "2026"),
+            extra_data=req.get("extra_data", {}),
+            api_key=req.get("api_key")
         )
         if not res.get("success") or res.get("fallback"):
             response.status = 503
@@ -387,26 +416,262 @@ def api_report_draft_narrative():
     except Exception as e:
         log_error("api_report_draft_narrative", e)
         response.status = 500
+        response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
+
+def _resolve_photo_bytes_list(photos_req):
+    """Resolves uploaded dataUrl, temp_media URL, raw bytes, or safe server paths into photo dicts with bytes."""
+    processed_photos = []
+    media_root = os.path.abspath(DOCX_MEDIA_DIR)
+    uploads_root = os.path.abspath(DOCX_UPLOADS_DIR)
+
+    for p in photos_req or []:
+        p_data = dict(p)
+        url = p.get("dataUrl") or p.get("url") or ""
+        target_bytes = None
+        if "/temp_media/" in url:
+            clean_rel = url.split("/temp_media/", 1)[1].split("?")[0].lstrip("/\\")
+            exact_path = os.path.abspath(os.path.join(DOCX_MEDIA_DIR, os.path.normpath(clean_rel)))
+            try:
+                is_within_media = os.path.commonpath([media_root, exact_path]) == media_root
+            except Exception:
+                is_within_media = False
+
+            if is_within_media and os.path.isfile(exact_path):
+                with open(exact_path, "rb") as f:
+                    target_bytes = f.read()
+            else:
+                fname = os.path.basename(clean_rel)
+                for root_dir, _, fs in os.walk(DOCX_MEDIA_DIR):
+                    if fname in fs:
+                        cand_p = os.path.join(root_dir, fname)
+                        try:
+                            with open(cand_p, "rb") as f:
+                                target_bytes = f.read()
+                            break
+                        except Exception:
+                            pass
+        elif url.startswith("data:"):
+            try:
+                b64_part = url.split(",", 1)[1] if "," in url else url
+                target_bytes = base64.b64decode(b64_part)
+            except Exception:
+                pass
+        elif p.get("bytes"):
+            b_val = p.get("bytes")
+            target_bytes = bytes(b_val) if isinstance(b_val, list) else b_val
+
+        if target_bytes:
+            p_data["bytes"] = target_bytes
+            processed_photos.append(p_data)
+        elif p.get("path"):
+            cand_path = os.path.abspath(p["path"])
+            is_safe = False
+            for ar in (media_root, uploads_root):
+                try:
+                    if os.path.commonpath([ar, cand_path]) == ar:
+                        is_safe = True
+                        break
+                except Exception:
+                    pass
+            if is_safe and os.path.isfile(cand_path):
+                try:
+                    with open(cand_path, "rb") as f:
+                        p_data["bytes"] = f.read()
+                    processed_photos.append(p_data)
+                except Exception:
+                    pass
+    return processed_photos
+
+
+def _render_stamped_photo_bytes(photo_item: dict) -> bytes:
+    """Renders a single photo with normalized 4:3 RGB format and optional official Pamsimas watermark."""
+    img_bytes = photo_item["bytes"]
+    is_original = bool(
+        photo_item.get("already_stamped")
+        or photo_item.get("keep_original")
+        or photo_item.get("is_original")
+    )
+
+    pil_img = Image.open(io.BytesIO(img_bytes))
+    pil_img.load()
+    pil_img = normalize_image_aspect_ratio(pil_img)
+
+    if pil_img.mode in ("RGBA", "LA", "P"):
+        bg = Image.new("RGB", pil_img.size, (255, 255, 255))
+        if pil_img.mode == "P":
+            pil_img = pil_img.convert("RGBA")
+        alpha_mask = pil_img.split()[-1] if pil_img.mode in ("RGBA", "LA") else None
+        bg.paste(pil_img, mask=alpha_mask)
+        pil_img = bg
+    elif pil_img.mode != "RGB":
+        pil_img = pil_img.convert("RGB")
+
+    t_str = (photo_item.get("time_str") or "").strip()
+    if not is_original and t_str:
+        lat_val = str(photo_item.get("lat") or "-7.500000")
+        lon_val = str(photo_item.get("lon") or "110.500000")
+        d_val = (photo_item.get("dusun") or "").strip()
+        raw_ds = (photo_item.get("desa") or "").strip()
+        ds_val = raw_ds if (not raw_ds or raw_ds.lower().startswith("desa")) else f"Desa {raw_ds}"
+        kc_val = (photo_item.get("kecamatan") or "").strip()
+
+        raw_kb = (photo_item.get("kabupaten") or "").strip()
+        if raw_kb:
+            clean_kb = re.sub(r"^(?:Kabupaten|Kota)\s*", "", raw_kb, flags=re.I).strip()
+            kb_val = f"Kota {clean_kb}" if raw_kb.lower().startswith("kota") else f"Kabupaten {clean_kb}"
+        else:
+            kb_val = ""
+
+        prov_val = (photo_item.get("provinsi") or "Jawa Tengah").strip()
+        c_addr = photo_item.get("custom_address") or photo_item.get("address") or ""
+        try:
+            f_scale = max(0.5, min(2.0, float(photo_item.get("font_scale") or 1.0)))
+        except (TypeError, ValueError):
+            f_scale = 1.0
+
+        stamped_img = apply_stamp(
+            pil_img,
+            time_str=t_str,
+            lat=lat_val,
+            lon=lon_val,
+            dusun=d_val,
+            desa=ds_val,
+            kecamatan=kc_val,
+            kabupaten=kb_val,
+            provinsi=prov_val,
+            font_scale=f_scale,
+            custom_address=c_addr,
+            address_mode=photo_item.get("address_mode", "natural")
+        )
+        out_img = stamped_img.convert("RGB")
+        stamped_img.close()
+    else:
+        out_img = pil_img
+
+    buf = io.BytesIO()
+    out_img.save(buf, format="JPEG", quality=92)
+    out_img.close()
+    return buf.getvalue()
+
+
+def _build_stamped_filename(raw_name: str, idx: int, used_names: set) -> str:
+    """Produces a unique `<base>_stamped.jpg` filename safe for HTTP headers and ZIP entries."""
+    base = os.path.splitext(os.path.basename(raw_name or f"foto_{idx + 1}.jpg"))[0]
+    base = re.sub(r"[^A-Za-z0-9_\-. ]+", "_", base).strip(" ._") or f"foto_{idx + 1}"
+    if base.lower().endswith("_stamped"):
+        base = base[:-8] or f"foto_{idx + 1}"
+    candidate = f"{base}_stamped.jpg"
+    counter = 2
+    while candidate.lower() in used_names:
+        candidate = f"{base}_{counter}_stamped.jpg"
+        counter += 1
+    used_names.add(candidate.lower())
+    return candidate
+
+
+@app.route("/api/photo/export", method="POST")
+def api_photo_export():
+    """Renders 1 or more photos with official timestamps/geotags and returns JPG (single) or ZIP (batch)."""
+    try:
+        req = request.json or {}
+        photos_req = req.get("photos", [])
+        if not photos_req:
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"success": False, "error": "Tidak ada foto yang dikirim untuk diekspor."})
+
+        processed_photos = _resolve_photo_bytes_list(photos_req)
+        if not processed_photos:
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"success": False, "error": "Data foto tidak valid atau gagal dibaca."})
+
+        if len(processed_photos) == 1:
+            rendered = [_render_stamped_photo_bytes(processed_photos[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=min(4, len(processed_photos))) as executor:
+                rendered = list(executor.map(_render_stamped_photo_bytes, processed_photos))
+
+        used_names = set()
+        out_names = [
+            _build_stamped_filename(p.get("filename", ""), idx, used_names)
+            for idx, p in enumerate(processed_photos)
+        ]
+
+        if len(rendered) == 1:
+            dl_name = out_names[0]
+            response.content_type = "image/jpeg"
+            response.set_header("Content-Disposition", f'attachment; filename="{dl_name}"')
+            return rendered[0]
+
+        raw_archive = (req.get("archive_name") or "").strip()
+        safe_archive = re.sub(r"[^A-Za-z0-9_\-.]+", "_", raw_archive).strip("._")
+        if not safe_archive:
+            safe_archive = f"Timestamp_Foto_{datetime.now().strftime('%Y-%m-%d')}"
+        if not safe_archive.lower().endswith(".zip"):
+            safe_archive += ".zip"
+
+        zip_buf = io.BytesIO()
+        with zipfile.ZipFile(zip_buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for fname, img_bytes in zip(out_names, rendered):
+                zf.writestr(fname, img_bytes)
+
+        zip_bytes = zip_buf.getvalue()
+        response.content_type = "application/zip"
+        response.set_header("Content-Disposition", f'attachment; filename="{safe_archive}"')
+        return zip_bytes
+    except Exception as e:
+        log_error("api_photo_export", e)
+        response.status = 500
+        response.content_type = "application/json"
+        return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/report/generate_docx", method="POST")
 def api_report_generate_docx():
-    """Builds and packages complete Word (.docx) Monev report with 2-col photo table."""
+    """Builds and packages complete Word (.docx) Monev report with parallel AI drafting & photo stamping."""
     try:
+        _trigger_background_cleanup(force=False)
         req = request.json or {}
         report_data = req.get("report_data", {})
         photos_req = req.get("photos", [])
 
-        # Auto-draft official narrative for each village if notes exist but narrative is not yet composed
         kab = report_data.get("kabupaten", "")
         thn = report_data.get("tahun", "2026")
-        for v in report_data.get("villages", []):
+        villages = report_data.get("villages", [])
+
+        # Identify villages that need AI narrative drafting and run them in parallel
+        draft_jobs = []
+        for idx, v in enumerate(villages):
             notes = (v.get("notes") or "").strip()
             narrative = (v.get("narrative") or "").strip()
             v_kondisi_date = get_village_kondisi_per_date(v, report_data)
             if notes and (not narrative or narrative == notes or len(narrative) < 60):
-                v_kab = (v.get("kabupaten") or kab).strip()
-                res_draft = draft_village_narrative(
+                draft_jobs.append((idx, v, notes, (v.get("kabupaten") or kab).strip(), v_kondisi_date))
+
+        if len(draft_jobs) == 1:
+            idx, v, notes, v_kab, v_kondisi_date = draft_jobs[0]
+            res_draft = draft_village_narrative(
+                notes=notes,
+                desa=v.get("desa", ""),
+                kecamatan=v.get("kecamatan", ""),
+                kabupaten=v_kab,
+                tanggal=v_kondisi_date,
+                tahun=thn
+            )
+            if res_draft.get("success") and res_draft.get("narrative"):
+                v["narrative"] = res_draft["narrative"]
+            else:
+                err_msg = res_draft.get("error") or "Koneksi internet tidak terhubung atau layanan AI sedang tidak dapat dijangkau. Pembuatan laporan dihentikan."
+                response.status = 503
+                response.content_type = "application/json"
+                return json.dumps({"success": False, "offline": True, "error": err_msg})
+        elif len(draft_jobs) > 1:
+            def _run_draft(job):
+                idx, v, notes, v_kab, v_kondisi_date = job
+                return idx, draft_village_narrative(
                     notes=notes,
                     desa=v.get("desa", ""),
                     kecamatan=v.get("kecamatan", ""),
@@ -414,21 +679,23 @@ def api_report_generate_docx():
                     tanggal=v_kondisi_date,
                     tahun=thn
                 )
+
+            with ThreadPoolExecutor(max_workers=min(4, len(draft_jobs))) as executor:
+                draft_results = list(executor.map(_run_draft, draft_jobs))
+
+            for idx, res_draft in draft_results:
                 if res_draft.get("success") and res_draft.get("narrative"):
-                    v["narrative"] = res_draft["narrative"]
+                    villages[idx]["narrative"] = res_draft["narrative"]
                 else:
                     err_msg = res_draft.get("error") or "Koneksi internet tidak terhubung atau layanan AI sedang tidak dapat dijangkau. Pembuatan laporan dihentikan."
                     response.status = 503
                     response.content_type = "application/json"
-                    return json.dumps({
-                        "success": False,
-                        "offline": True,
-                        "error": err_msg
-                    })
+                    return json.dumps({"success": False, "offline": True, "error": err_msg})
 
+        for v in villages:
             if v.get("narrative"):
+                v_kondisi_date = get_village_kondisi_per_date(v, report_data)
                 v["narrative"] = sanitize_pamsimas_text(v["narrative"])
-                # Pastikan tanggal 'kondisi per' pada kalimat pengantar narasi sesuai tanggal monev desa
                 v["narrative"] = re.sub(
                     r'(kondisi\s+per\s+)[A-Za-z0-9\s–\-]+?(\s+(?:adalah\s+sebagai\s+berikut|menunjukkan|sebagai\s+berikut|merupakan|yakni)|[.:])',
                     rf'\g<1>{v_kondisi_date}\g<2>',
@@ -436,65 +703,7 @@ def api_report_generate_docx():
                     flags=re.I
                 )
 
-        processed_photos = []
-        for p in photos_req:
-            p_data = dict(p)
-            url = p.get("dataUrl") or p.get("url") or ""
-            target_bytes = None
-            if "/temp_media/" in url:
-                clean_rel = url.split("/temp_media/", 1)[1].split("?")[0].lstrip("/\\")
-                exact_path = os.path.abspath(os.path.join(DOCX_MEDIA_DIR, os.path.normpath(clean_rel)))
-                media_root = os.path.abspath(DOCX_MEDIA_DIR)
-                try:
-                    is_within_media = os.path.commonpath([media_root, exact_path]) == media_root
-                except Exception:
-                    is_within_media = False
-
-                if is_within_media and os.path.isfile(exact_path):
-                    with open(exact_path, "rb") as f:
-                        target_bytes = f.read()
-                else:
-                    fname = os.path.basename(clean_rel)
-                    for root, _, fs in os.walk(DOCX_MEDIA_DIR):
-                        if fname in fs:
-                            cand_p = os.path.join(root, fname)
-                            try:
-                                with open(cand_p, "rb") as f:
-                                    target_bytes = f.read()
-                                break
-                            except Exception:
-                                pass
-            elif url.startswith("data:"):
-                try:
-                    b64_part = url.split(",", 1)[1] if "," in url else url
-                    target_bytes = base64.b64decode(b64_part)
-                except Exception:
-                    pass
-            elif p.get("bytes"):
-                b_val = p.get("bytes")
-                target_bytes = bytes(b_val) if isinstance(b_val, list) else b_val
-
-            if target_bytes:
-                p_data["bytes"] = target_bytes
-                processed_photos.append(p_data)
-            elif p.get("path"):
-                cand_path = os.path.abspath(p["path"])
-                allowed_roots = [os.path.abspath(DOCX_MEDIA_DIR), os.path.abspath(DOCX_UPLOADS_DIR)]
-                is_safe = False
-                for ar in allowed_roots:
-                    try:
-                        if os.path.commonpath([ar, cand_path]) == ar:
-                            is_safe = True
-                            break
-                    except Exception:
-                        pass
-                if is_safe and os.path.isfile(cand_path):
-                    try:
-                        with open(cand_path, "rb") as f:
-                            p_data["bytes"] = f.read()
-                        processed_photos.append(p_data)
-                    except Exception:
-                        pass
+        processed_photos = _resolve_photo_bytes_list(photos_req)
 
         output_file = generate_monev_docx(report_data, processed_photos)
         fn = os.path.basename(output_file)
@@ -511,6 +720,7 @@ def api_report_generate_docx():
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+
 
 @app.route("/api/report/download/<filename:path>", method="GET")
 def api_report_download(filename):
@@ -532,15 +742,13 @@ def api_report_download(filename):
         return json.dumps({"success": False, "error": "Berkas laporan tidak ditemukan."})
     return static_file(safe_name, root=OUTPUT_DIR, download=safe_name)
 
+
 @app.route("/api/report/import_existing_docx", method="POST")
 def api_report_import_existing_docx():
-    """Uploads an existing or in-progress Monev Word (.docx) document,
-    inspects present and missing sections, extracts administrative data,
-    personnel, villages, field notes/narratives, and embedded photos,
-    and returns a structured data payload with an audit readiness report.
-    Supports single docx or merging multiple (up to 3) docx files.
-    """
+    """Uploads 1-3 existing Monev Word (.docx) documents, inspects & merges them, then immediately removes temp uploads."""
+    saved_temp_paths = []
     try:
+        _trigger_background_cleanup(force=False)
         uploads = []
         if hasattr(request.files, "getall"):
             uploads = request.files.getall("files") or request.files.getall("file")
@@ -577,6 +785,7 @@ def api_report_import_existing_docx():
                 response.content_type = "application/json"
                 return json.dumps({"success": False, "error": "Nama berkas tidak valid."})
             upload.save(save_path)
+            saved_temp_paths.append(save_path)
 
             res = inspect_and_import_monev_docx(save_path)
             if not res.get("success"):
@@ -602,22 +811,25 @@ def api_report_import_existing_docx():
         response.status = 500
         response.content_type = "application/json"
         return json.dumps({"success": False, "error": str(e)})
+    finally:
+        for tmp_p in saved_temp_paths:
+            try:
+                if os.path.isfile(tmp_p):
+                    os.remove(tmp_p)
+            except Exception:
+                pass
 
 
 from socketserver import ThreadingMixIn
 from wsgiref.simple_server import WSGIServer
 
+
 class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
     allow_reuse_address = True
 
+
 if __name__ == "__main__":
-    try:
-        cleanup_uploads()
-        cleanup_temp_media()
-        cleanup_backups()
-    except Exception:
-        pass
     print(f"Pamsimas Studio (Laporan Word Monev) running on http://{SERVER_HOST}:{SERVER_PORT} ...")
     import time
     while True:

@@ -86,11 +86,6 @@ export function initErrorCatcher() {
     sendClientError(`Unhandled Rejection: ${msg}`, stack);
   });
 
-  window.addEventListener('DOMContentLoaded', () => {
-    const logBtn = document.getElementById('btnViewErrorLogs');
-    if (logBtn) logBtn.addEventListener('click', () => window.errorCatcher.openModal());
-  });
-
   window.errorCatcher = {
     showToast,
     sendClientError,
@@ -105,7 +100,7 @@ export function initErrorCatcher() {
         const res = await fetch('/api/logs/errors?lines=300');
         const data = await res.json();
         if (pre) pre.textContent = data.logs || '(log kosong)';
-        if (info) info.textContent = data.log_file || '';
+        if (info) info.textContent = data.path || data.log_file || '';
       } catch (e) {
         if (pre) pre.textContent = 'Gagal memuat log: ' + e.message;
       }

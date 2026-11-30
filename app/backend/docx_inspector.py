@@ -7,14 +7,16 @@ from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from app.backend.docx_service import parse_document, lookup_location, fuzzy_match_village
 from app.backend.logger import log_error
-from app.backend.report_generator import parse_date_range_str, normalize_personel_title
+from app.backend.date_utils import (
+    INDO_MONTH_MAP, INDO_MONTH_NAMES, parse_date_range_str, get_next_working_day_iso
+)
+from app.backend.text_sanitizer import normalize_personel_title
 
 
 def parse_indo_date_to_iso(text: str) -> str:
     """Mengonversi teks tanggal Indonesia (e.g. '18 September 2026') ke ISO '2026-09-18'."""
     if not text:
         return ""
-    # Format range seperti '05 - 06 Agustus 2026', ambil hari pertama
     m_range = re.search(r"(\d{1,2})\s*[-–—]\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})", text)
     if m_range:
         day = int(m_range.group(1))
@@ -28,14 +30,8 @@ def parse_indo_date_to_iso(text: str) -> str:
         m_str = m.group(2).lower()
         year = int(m.group(3))
 
-    indo_month_map = {
-        'januari': 1, 'jan': 1, 'februari': 2, 'feb': 2, 'maret': 3, 'mar': 3,
-        'april': 4, 'apr': 4, 'mei': 5, 'juni': 6, 'jun': 6, 'juli': 7, 'jul': 7,
-        'agustus': 8, 'agt': 8, 'agust': 8, 'september': 9, 'sep': 9, 'sept': 9,
-        'oktober': 10, 'okt': 10, 'november': 11, 'nov': 11, 'desember': 12, 'des': 12
-    }
-    if m_str in indo_month_map:
-        month = indo_month_map[m_str]
+    if m_str in INDO_MONTH_MAP:
+        month = INDO_MONTH_MAP[m_str]
         return f"{year:04d}-{month:02d}-{day:02d}"
     return ""
 
@@ -45,7 +41,6 @@ def get_hplus1_iso(iso_date: str) -> str:
     if not iso_date:
         return ""
     try:
-        from app.backend.report_generator import get_next_working_day_iso
         return get_next_working_day_iso(iso_date)
     except Exception:
         try:
@@ -62,11 +57,10 @@ def format_indo_date_from_iso(iso_str: str) -> str:
     """Mengonversi tanggal ISO (YYYY-MM-DD) ke teks format resmi Indonesia."""
     if not iso_str or len(iso_str) < 10:
         return ""
-    m_names = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
     try:
         parts = iso_str[:10].split("-")
         y, m, d = parts[0], int(parts[1]), int(parts[2])
-        return f"{d:02d} {m_names[m - 1]} {y}"
+        return f"{d:02d} {INDO_MONTH_NAMES[m]} {y}"
     except Exception:
         return iso_str
 

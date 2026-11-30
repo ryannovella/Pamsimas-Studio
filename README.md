@@ -15,8 +15,8 @@ Aplikasi otomasi pembuatan dokumen laporan monitoring dan evaluasi (Monev) progr
 
 ## Fitur Utama
 - **Stempel Geotagging & Timestamping Otomatis:** Deteksi EXIF tanggal, koordinat GPS, dan format visual resmi.
-- **AI Village Narrative:** Draft narasi kegiatan desa otomatis menggunakan Google Gemini API atau deterministic local fallback.
-- **Smart Timeline:** Rekonstruksi jadwal dan rute monev dari foto lapangan secara otomatis.
+- **AI Village Narrative:** Draft narasi kegiatan desa otomatis menggunakan Google Gemini API dengan standar kebahasaan KBBI & anti-pemalsuan data.
+- **Per-Village Photo Table & Auto-Scheduling:** Penyusunan tabel dokumentasi foto per desa lengkap dengan jadwal & variasi koordinat realistis.
 - **Word Document (.docx) Generator:** Menghasilkan dokumen laporan siap pakai dengan layout, pagination, dan tabel yang presisi.
 
 ## Menjalankan Secara Mandiri

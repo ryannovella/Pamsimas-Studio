@@ -11,7 +11,8 @@
   <!-- Leaflet.js for OpenStreetMap & Google Maps Picker -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <link rel="stylesheet" href="/style.css?v=4.2">
+  <link rel="icon" href="/favicon.ico" type="image/x-icon">
+  <link rel="stylesheet" href="/style.css?v=4.3">
 </head>
 <body class="dark-theme">
   <div class="app-layout">
@@ -46,6 +47,18 @@
       </div>
 
       <div class="header-actions">
+        <!-- Mode Switcher: Laporan Word vs Stempel Foto -->
+        <div class="studio-mode-switcher" id="studioModeSwitcher" role="group" aria-label="Mode Kerja">
+          <button type="button" class="studio-mode-btn active" id="btnModeReport" onclick="window.reportBuilder?.setStudioMode('report')" title="Mode Lengkap Pembuat Laporan Word (.docx)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Laporan Word</span>
+          </button>
+          <button type="button" class="studio-mode-btn" id="btnModeStamp" onclick="window.reportBuilder?.setStudioMode('stamp')" title="Mode Ringkas: Hanya Beri Timestamp & Geotag ke Foto (JPG/ZIP)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Stempel Foto</span>
+          </button>
+        </div>
+
         <!-- Village Count Chip -->
         <span class="doc-meta-chip" id="reportVillagesBadge">1 Desa</span>
 
@@ -127,7 +140,7 @@
         </div>
 
         <!-- 2-Column Responsive Builder Grid -->
-        <div class="studio-main-grid">
+        <div class="studio-main-grid" id="studioMainGrid">
           
           <!-- LEFT COLUMN: Administrasi & Data Desa -->
           <div class="studio-col-left">
@@ -362,7 +375,7 @@
               </div>
 
               <!-- PANEL PENGATURAN MASSAL STEMPEL (COLLAPSIBLE COMPACT PANEL) -->
-              <div class="doc-quick-setup-panel collapsed" id="reportQuickSetupPanel" style="display:none; margin-bottom:10px; background:var(--bg-surface-elevated); border:1px solid var(--border-color); border-radius:var(--radius-sm); overflow:hidden;">
+              <div class="doc-quick-setup-panel collapsed" id="reportQuickSetupPanel" style="display:none; margin-bottom:10px; background:var(--bg-surface-elevated); border:1px solid var(--border-color); border-radius:var(--radius-sm); overflow:visible;">
                 <div class="quick-setup-body" id="reportQuickSetupBody" style="padding:12px; display:flex; flex-direction:column; gap:10px;">
                   
                   <!-- Section 1: Lokasi & Wilayah Administrasi -->
@@ -372,7 +385,7 @@
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
                         <span style="font-size:0.75rem; font-weight:600; color:#cbd5e1;">Lokasi & Wilayah</span>
                       </div>
-                      <div style="display:flex; align-items:center; gap:6px;">
+                      <div id="reportQuickVillageTargetWrap" style="display:flex; align-items:center; gap:6px;">
                         <label style="font-size:0.7rem; color:var(--text-muted); font-weight:500;">Target Desa:</label>
                         <select id="reportQuickVillageTarget" class="form-select form-input-sm" style="font-size:0.72rem; padding:2px 8px;" onchange="window.reportBuilder.onVillageTargetChange(this.value)">
                           <option value="preserve" selected>Sesuai data masing-masing foto</option>
@@ -382,11 +395,11 @@
                     <div class="quick-fields-row" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:8px;">
                       <div class="quick-field">
                         <label style="font-size:0.68rem; color:var(--text-dim);">Desa / Kelurahan</label>
-                        <input type="text" id="reportQuickDesa" class="form-input form-input-sm" placeholder="Desa..." oninput="window.reportBuilder.onQuickDesaInput(this.value)">
+                        <input type="text" id="reportQuickDesa" class="form-input form-input-sm" placeholder="Desa..." autocomplete="off" oninput="window.reportBuilder.onQuickDesaInput(this.value)">
                       </div>
                       <div class="quick-field">
                         <label style="font-size:0.68rem; color:var(--text-dim);">Kecamatan</label>
-                        <input type="text" id="reportQuickKec" class="form-input form-input-sm" placeholder="Kecamatan...">
+                        <input type="text" id="reportQuickKec" class="form-input form-input-sm" placeholder="Kecamatan..." autocomplete="off" oninput="window.reportBuilder.onQuickKecInput(this.value)">
                       </div>
                       <div class="quick-field">
                         <label style="font-size:0.68rem; color:var(--text-dim);">Dusun / Lokasi (Opsional)</label>
@@ -394,7 +407,7 @@
                       </div>
                       <div class="quick-field">
                         <label style="font-size:0.68rem; color:var(--text-dim);">Kabupaten / Kota</label>
-                        <input type="text" id="reportQuickKab" class="form-input form-input-sm" placeholder="Kabupaten...">
+                        <input type="text" id="reportQuickKab" class="form-input form-input-sm" placeholder="Kabupaten..." autocomplete="off">
                       </div>
                       <div class="quick-field">
                         <label style="font-size:0.68rem; color:var(--text-dim);">Provinsi</label>
@@ -568,6 +581,10 @@
                   <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.batchSetKeepOriginal(false)" title="Pasang watermark pada foto terpilih">
                     Beri Watermark
                   </button>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnBatchDownloadPhotos" onclick="window.reportBuilder.downloadStampedPhotos('selected')" style="display:none; align-items:center; gap:4px;" title="Unduh foto yang dipilih dengan stempel (.jpg / .zip)">
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <span>Unduh (<span id="reportDownloadSelectedCount">0</span>)</span>
+                  </button>
 
                   <!-- Group 3: Hapus Foto yang Diseleksi (Hanya muncul saat ada seleksi foto) -->
                   <button type="button" class="btn btn-outline-danger btn-xs" id="btnReportDeleteSelected" onclick="window.reportBuilder.deleteSelectedPhotos()" style="display:none; align-items:center; gap:4px; margin-left:4px;" title="Hapus foto yang sedang dipilih dari laporan (Delete)">
@@ -608,11 +625,15 @@
               <!-- TAMPILAN 2: Photo Gallery Grid (2-Column Responsive) -->
               <div id="reportPhotosGrid" style="display:none; grid-template-columns:repeat(2, 1fr); gap:8px; max-height:480px; overflow-y:auto; padding-right:2px; margin-bottom:10px;"></div>
 
-              <!-- Primary Workflow CTA: Generate & Download Word (.docx) -->
+              <!-- Primary Workflow CTA: Generate & Download Word (.docx) or Stamped Photos -->
               <div class="photo-card-download-footer" style="margin-top:8px; padding-top:12px; border-top:1px solid var(--border-color);">
                 <button type="button" class="btn btn-primary" id="btnGenerateReportDocx" onclick="window.reportBuilder.generateDocx()" title="Download & Susun Laporan Word (.docx) (Ctrl+S)" style="width:100%; padding:11px 16px; font-size:0.86rem; font-weight:600; display:flex; align-items:center; justify-content:center; gap:8px;">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                   <span>Download .docx</span>
+                </button>
+                <button type="button" class="btn btn-primary" id="btnDownloadStampedPhotos" onclick="window.reportBuilder.downloadStampedPhotos('all')" title="Unduh Foto Berstempel (.jpg untuk 1 foto, .zip untuk banyak foto) (Ctrl+S)" style="width:100%; padding:11px 16px; font-size:0.86rem; font-weight:600; display:none; align-items:center; justify-content:center; gap:8px;">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span id="btnDownloadStampedPhotosText">Download Foto Stempel</span>
                 </button>
                 <!-- Peringatan Kelengkapan Terintegrasi (< 100%) -->
                 <div id="reportIncompleteWarning" style="display:none; margin-top:8px; padding:9px 12px; border-radius:var(--radius-sm); background:rgba(239, 68, 68, 0.08); border:1px solid rgba(239, 68, 68, 0.22); color:var(--text-main); font-size:0.77rem; line-height:1.45;">
@@ -1039,27 +1060,7 @@
             </div>
           </div>
 
-          <!-- Group 4: Smart Timeline -->
-          <div class="shortcuts-group">
-            <div class="shortcuts-group-title">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-              <span>Smart Timeline (Jadwal Otomatis)</span>
-            </div>
-            <div class="shortcuts-row">
-              <span class="shortcuts-desc">Tutup jendela generator jadwal Smart Timeline</span>
-              <span class="shortcuts-keys"><kbd>Esc</kbd></span>
-            </div>
-            <div class="shortcuts-row">
-              <span class="shortcuts-desc">Terapkan jadwal & koordinat hasil kalkulasi ke seluruh foto</span>
-              <span class="shortcuts-keys"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
-            </div>
-            <div class="shortcuts-row">
-              <span class="shortcuts-desc">Acak ulang sebaran waktu dan koordinat GPS</span>
-              <span class="shortcuts-keys"><kbd>Ctrl</kbd> + <kbd>R</kbd> <span style="font-size:0.75rem; color:var(--text-dim);">atau</span> <kbd>Alt</kbd> + <kbd>R</kbd></span>
-            </div>
-          </div>
-
-          <!-- Group 5: Layar Utama Laporan -->
+          <!-- Group 4: Layar Utama Laporan -->
           <div class="shortcuts-group">
             <div class="shortcuts-group-title">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
@@ -1076,10 +1077,6 @@
             <div class="shortcuts-row">
               <span class="shortcuts-desc">Pilih & unggah berkas foto dokumentasi baru</span>
               <span class="shortcuts-keys"><kbd>Alt</kbd> + <kbd>U</kbd></span>
-            </div>
-            <div class="shortcuts-row">
-              <span class="shortcuts-desc">Buka jendela generator jadwal Smart Timeline</span>
-              <span class="shortcuts-keys"><kbd>Alt</kbd> + <kbd>T</kbd></span>
             </div>
             <div class="shortcuts-row">
               <span class="shortcuts-desc">Buka pemilih koordinat peta survei cepat</span>
@@ -1112,99 +1109,6 @@
       <div class="modal-footer" style="justify-content:space-between; align-items:center;">
         <span style="font-size:0.75rem; color:var(--text-dim);">Tekan <kbd>Esc</kbd> untuk menutup jendela ini</span>
         <button class="btn btn-primary btn-sm" onclick="window.closeHelpModal()">Tutup</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- =========================================================
-       MODAL: Smart Timeline & Location Grouper
-       ========================================================= -->
-  <div class="modal-backdrop" id="smartTimelineModal">
-    <div class="modal-card modal-lg">
-      <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 10px;">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#06b6d4" stroke-width="2.2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-          <h3 style="margin:0;">Smart Timeline & Location Grouper</h3>
-        </div>
-        <button class="modal-close" onclick="window.closeSmartTimeline()">&times;</button>
-      </div>
-
-      <div class="modal-body" style="flex-direction:column; gap:0; padding:0;">
-        <div class="st-config-bar">
-          <div class="st-steps-row">
-            <div class="st-step-block" style="min-width: 250px;">
-              <div class="st-step-label"><span class="st-step-num">1</span> Tanggal Survei (Mulai s/d Selesai)</div>
-              <div class="range-inputs" style="margin:0;">
-                <input type="date" id="stDatePicker" class="form-input form-input-sm" value="2026-08-14" title="Tanggal Mulai">
-                <span>s/d</span>
-                <input type="date" id="stEndDatePicker" class="form-input form-input-sm" value="2026-08-14" title="Tanggal Selesai">
-              </div>
-              <div class="st-date-badge" id="stDateBadge">Jumat, 14 Agustus 2026</div>
-              <input type="hidden" id="stDateStr" value="14 Agustus 2026">
-              <input type="hidden" id="stDayName" value="Jumat">
-            </div>
-
-            <div class="st-step-block">
-              <div class="st-step-label"><span class="st-step-num">2</span> Jam Kerja (Mulai s/d Maks Selesai)</div>
-              <div class="range-inputs" style="margin:0;">
-                <input type="text" id="stStartTime" class="form-input form-input-sm font-mono" value="09:15:23" placeholder="09:15:23" title="Jam Mulai Aktivitas">
-                <span>s/d</span>
-                <input type="text" id="stEndTime" class="form-input form-input-sm font-mono" value="15:00:00" placeholder="15:00:00" title="Jam Selesai Maksimal (Sore)">
-              </div>
-              <p class="st-step-hint">Jam mulai & batas maksimal sore (realistis)</p>
-            </div>
-
-            <div class="st-step-block">
-              <div class="st-step-label"><span class="st-step-num">3</span> Jeda Antar Foto (detik)</div>
-              <div class="range-inputs">
-                <input type="number" id="stIntraMin" class="form-input form-input-sm" value="45" min="15" max="180">
-                <span>–</span>
-                <input type="number" id="stIntraMax" class="form-input form-input-sm" value="165" min="30" max="300">
-              </div>
-              <p class="st-step-hint">Selisih detik antar foto dalam satu spot</p>
-            </div>
-
-            <div class="st-step-block">
-              <div class="st-step-label"><span class="st-step-num">4</span> Transit Antar Spot (menit)</div>
-              <div class="range-inputs">
-                <input type="number" id="stTransitMin" class="form-input form-input-sm" value="30" min="15" max="90">
-                <span>–</span>
-                <input type="number" id="stTransitMax" class="form-input form-input-sm" value="50" min="20" max="120">
-              </div>
-              <p class="st-step-hint">Waktu perjalanan pindah ke desa/dusun berikutnya</p>
-            </div>
-          </div>
-
-          <div class="st-config-actions">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <input type="checkbox" id="stGpsJitterToggle" checked style="width:18px; height:18px; accent-color:var(--accent-cyan); cursor:pointer;">
-              <label for="stGpsJitterToggle" style="margin:0; cursor:pointer; font-size:0.85rem; color:var(--text-main); font-weight:600;">
-                Variasikan koordinat GPS (5m–2km) agar posisi foto alami
-              </label>
-            </div>
-            <button class="btn btn-secondary btn-sm" id="stBtnRecalculate">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
-              Acak Ulang Posisi
-            </button>
-          </div>
-        </div>
-
-        <div class="st-results-container" id="stResultsContainer" style="padding:20px;">
-          <!-- Populated dynamically via JS -->
-        </div>
-      </div>
-
-      <div class="modal-footer" style="justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button class="btn btn-outline btn-xs" id="stBtnSelectAll">Pilih Semua Foto</button>
-          <button class="btn btn-outline btn-xs" id="stBtnDeselectAll">Batal Pilih</button>
-          <span class="badge badge-accent" id="stSelectedBadge">Semua Terpilih</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:0.75rem; color:var(--text-dim); margin-right:4px;">Pintasan: <kbd>Esc</kbd> Tutup • <kbd>Ctrl</kbd>+<kbd>Enter</kbd> Terapkan</span>
-          <button class="btn btn-secondary" id="stBtnClose" onclick="window.closeSmartTimeline()" title="Batal & Tutup (Esc)">Batal</button>
-          <button class="btn btn-primary" id="stBtnApply" style="min-width:200px;" title="Terapkan ke Foto (Ctrl+Enter)">Terapkan ke Foto</button>
-        </div>
       </div>
     </div>
   </div>
@@ -1473,6 +1377,6 @@
   <div id="errorToastArea" style="position:fixed; bottom:20px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:10px; max-width:400px; pointer-events:none;"></div>
 
   <!-- Modular Application Entry Point -->
-  <script type="module" src="/js/app.js?v=4.7"></script>
+  <script type="module" src="/js/app.js?v=4.8"></script>
 </body>
 </html>

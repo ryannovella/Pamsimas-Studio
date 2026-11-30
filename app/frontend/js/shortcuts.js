@@ -45,22 +45,12 @@ export const SHORTCUTS_DATA = [
     ]
   },
   {
-    category: 'Smart Timeline (Jadwal Otomatis)',
-    description: 'Pintasan pada jendela kalkulasi sebaran waktu & koordinat survei',
-    items: [
-      { keys: ['Esc'], desc: 'Tutup jendela generator jadwal Smart Timeline' },
-      { keys: ['Ctrl', 'Enter'], desc: 'Terapkan jadwal & koordinat hasil kalkulasi ke seluruh foto' },
-      { keys: ['Ctrl', 'R'], desc: 'Acak ulang sebaran waktu dan koordinat GPS' }
-    ]
-  },
-  {
     category: 'Layar Utama Laporan',
     description: 'Pintasan umum yang dapat diakses langsung dari lembar kerja laporan',
     items: [
       { keys: ['Ctrl', 'S'], desc: 'Download & susun dokumen laporan Word (.docx)' },
       { keys: ['Ctrl', 'O'], desc: 'Buka / upload berkas dokumen Word (.docx) yang ada' },
       { keys: ['Alt', 'U'], desc: 'Pilih & unggah berkas foto dokumentasi baru' },
-      { keys: ['Alt', 'T'], desc: 'Buka jendela generator jadwal Smart Timeline' },
       { keys: ['Alt', 'P'], desc: 'Buka pemilih koordinat peta survei cepat' },
       { keys: ['F1', '?'], desc: 'Buka jendela panduan & daftar lengkap pintasan keyboard' },
       { keys: ['Esc'], desc: 'Tutup modal aktif / batalkan dropdown / lepas fokus input' }
@@ -103,7 +93,7 @@ export class KeyboardShortcutsManager {
       'updateModal',
       'errorLogsModal',
       'helpModal',
-      'smartTimelineModal',
+      'personelMasterModal',
       'docEditModal'
     ];
     for (const id of modalIds) {
@@ -150,9 +140,6 @@ export class KeyboardShortcutsManager {
             }
             break;
           }
-          case 'smartTimelineModal':
-            window.closeSmartTimeline?.();
-            break;
           case 'helpModal':
             window.closeHelpModal?.();
             break;
@@ -289,26 +276,7 @@ export class KeyboardShortcutsManager {
     }
 
     // =========================================================
-    // 3. MODAL SPECIFIC SHORTCUTS: SMART TIMELINE
-    // =========================================================
-    if (activeModalId === 'smartTimelineModal') {
-      // Ctrl+Enter: Apply timeline to all photos
-      if (hasCtrl && key === 'Enter') {
-        e.preventDefault();
-        document.getElementById('stBtnApply')?.click();
-        return;
-      }
-
-      // Ctrl+R or Alt+R: Recalculate / Randomize jitter
-      if ((hasCtrl || hasAlt) && (key === 'r' || key === 'R')) {
-        e.preventDefault();
-        document.getElementById('stBtnRecalculate')?.click();
-        return;
-      }
-    }
-
-    // =========================================================
-    // 4. MODAL SPECIFIC SHORTCUTS: MAP PICKER
+    // 3. MODAL SPECIFIC SHORTCUTS: MAP PICKER
     // =========================================================
     if (activeModalId === 'mapPickerModal') {
       // Ctrl+Enter: Confirm / Use coordinates
@@ -399,9 +367,13 @@ export class KeyboardShortcutsManager {
         }
       }
 
-      // Ctrl+S / Cmd+S: Generate & Download Report Docx (Prevent browser Save Page)
+      // Ctrl+S / Cmd+S: Download Stamped Photos in Stamp Mode, or Generate Report Docx
       if (hasCtrl && !hasAlt && (key === 's' || key === 'S')) {
         e.preventDefault();
+        if (window.reportBuilder?.studioMode === 'stamp') {
+          window.reportBuilder.downloadStampedPhotos?.('all');
+          return;
+        }
         const btnGen = document.getElementById('btnGenerateReportDocx');
         if (btnGen) {
           btnGen.click();
@@ -428,13 +400,6 @@ export class KeyboardShortcutsManager {
           const photoInput = document.getElementById('reportPhotoFileInput');
           if (photoInput && !photoInput.disabled) photoInput.click();
         }
-        return;
-      }
-
-      // Alt+T or Ctrl+Shift+T: Open Smart Timeline Generator
-      if ((hasAlt && (key === 't' || key === 'T')) || (hasCtrl && hasShift && (key === 't' || key === 'T'))) {
-        e.preventDefault();
-        window.openSmartTimeline?.('report');
         return;
       }
 

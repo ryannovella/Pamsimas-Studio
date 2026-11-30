@@ -14,7 +14,7 @@ export class PhotoLightbox {
     this.timePillEl = null;
     this.btnToggleRaw = null;
 
-    this.currentContext = 'doc'; // 'doc' or 'photo'
+    this.currentContext = 'report';
     this.currentIndex = 0;
     this.photosList = [];
     this.showRaw = false;
@@ -34,19 +34,14 @@ export class PhotoLightbox {
     this.btnToggleRaw = document.getElementById('btnLightboxToggleRaw');
   }
 
-  getPhotosList(context) {
-    if (context === 'photo') {
-      return (window.photoStudio && window.photoStudio.photos) || [];
-    } else if (context === 'report') {
-      return (window.reportBuilder && window.reportBuilder.photos) || [];
-    }
-    return (window.docEditor && window.docEditor.docData && window.docEditor.docData.photos) || [];
+  getPhotosList() {
+    return (window.reportBuilder && window.reportBuilder.photos) || [];
   }
 
-  async open(photoId, context = 'doc') {
+  async open(photoId, context = 'report') {
     if (!this.modal) this.initElements();
-    this.currentContext = context;
-    this.photosList = this.getPhotosList(context);
+    this.currentContext = context || 'report';
+    this.photosList = this.getPhotosList();
 
     if (this.photosList.length === 0) return;
 
@@ -102,13 +97,7 @@ export class PhotoLightbox {
 
   getCurrentPhotoData() {
     if (!this.photosList || this.photosList.length === 0) return null;
-    const base = this.photosList[this.currentIndex];
-    if (!base) return null;
-
-    if (this.currentContext === 'doc' && window.docEditor && window.docEditor.docUpdates) {
-      return window.docEditor.docUpdates[base.id] || base;
-    }
-    return base;
+    return this.photosList[this.currentIndex] || null;
   }
 
   async renderCurrent() {
@@ -156,12 +145,8 @@ export class PhotoLightbox {
     // Load image object
     let imgObj = null;
     try {
-      if (this.currentContext === 'photo') {
-        imgObj = p.imgObj;
-      } else if (this.currentContext === 'report' && window.reportBuilder) {
+      if (window.reportBuilder) {
         imgObj = await window.reportBuilder.getImage(p);
-      } else if (window.docEditor) {
-        imgObj = await window.docEditor.getImage(p);
       }
     } catch (e) {
       console.warn("Gagal memuat gambar untuk lightbox:", e);
@@ -182,12 +167,8 @@ export class PhotoLightbox {
     if (!p) return;
     this.close();
 
-    if (this.currentContext === 'photo' && window.photoStudio) {
-      window.photoStudio.openModal(p.id);
-    } else if (this.currentContext === 'report' && window.reportBuilder) {
+    if (window.reportBuilder) {
       window.reportBuilder.openModal(p.id);
-    } else if (window.docEditor) {
-      window.docEditor.openModal(p.id);
     }
   }
 

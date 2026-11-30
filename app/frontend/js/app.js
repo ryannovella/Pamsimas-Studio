@@ -1,7 +1,6 @@
 // =========================================================
 // PAMSIMAS STUDIO - STANDALONE REPORT BUILDER COORDINATOR
 // =========================================================
-import { SmartTimeline } from './smartTimeline.js';
 import { PhotoLightbox } from './lightbox.js';
 import { initErrorCatcher } from './errorCatcher.js';
 import { ReportBuilder } from './reportBuilder.js';
@@ -11,7 +10,6 @@ import { KeyboardShortcutsManager } from './shortcuts.js';
 class App {
   constructor() {
     this.reportBuilder = null;
-    this.smartTimeline = null;
     this.lightbox = null;
     this.updater = null;
     this.shortcuts = null;
@@ -20,22 +18,17 @@ class App {
   init() {
     initErrorCatcher();
 
-    // Prevent default browser drag & drop file opening
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => e.preventDefault());
 
-    // Initialize module controllers
     this.reportBuilder = new ReportBuilder();
-    this.smartTimeline = new SmartTimeline();
     this.lightbox = new PhotoLightbox();
     this.updater = new AppUpdater();
     this.updater.init();
     this.shortcuts = new KeyboardShortcutsManager(this);
     this.shortcuts.init();
 
-    // Expose instances for HTML bindings
     window.reportBuilder = this.reportBuilder;
-    window.smartTimeline = this.smartTimeline;
     window.photoLightbox = this.lightbox;
     window.appUpdater = this.updater;
     window.shortcutsManager = this.shortcuts;
@@ -88,8 +81,6 @@ class App {
         viewShortcuts.style.display = 'none';
       }
     };
-    window.openSmartTimeline = (ctx = 'report') => this.smartTimeline.openModal(ctx);
-    window.closeSmartTimeline = () => this.smartTimeline.closeModal();
 
     window.closeActivePhotoModal = () => {
       this.reportBuilder.closeModal();
@@ -183,74 +174,6 @@ class App {
     this.reportBuilder.init();
   }
 }
-
-// =========================================================
-// PAMSIMAS VILLAGE & LOCATION KNOWLEDGE BASE
-// =========================================================
-const PAMSIMAS_VILLAGE_DB = {
-  "baleagung": { kec: "Grabag", kab: "Kabupaten Magelang" },
-  "ketawang": { kec: "Grabag", kab: "Kabupaten Magelang" },
-  "jati": { kec: "Sawangan", kab: "Kabupaten Magelang" },
-  "jambewangi": { kec: "Pakis", kab: "Kabupaten Magelang" },
-  "genito": { kec: "Windusari", kab: "Kabupaten Magelang" },
-  "tanjungsari": { kec: "Windusari", kab: "Kabupaten Magelang" },
-  "masaran": { kec: "Bawang", kab: "Kabupaten Banjarnegara" },
-  "pejawaran": { kec: "Pejawaran", kab: "Kabupaten Banjarnegara" },
-  "bandingan": { kec: "Rakit", kab: "Kabupaten Banjarnegara" },
-  "sawangan": { kec: "Ajibarang", kab: "Kabupaten Banyumas" },
-  "kasegeran": { kec: "Cilongok", kab: "Kabupaten Banyumas" },
-  "rempoah": { kec: "Baturraden", kab: "Kabupaten Banyumas" },
-  "karangkedawung": { kec: "Sokaraja", kab: "Kabupaten Banyumas" },
-  "gandatapa": { kec: "Sumbang", kab: "Kabupaten Banyumas" },
-  "mojosari": { kec: "Karanggede", kab: "Kabupaten Boyolali" },
-  "pegadingan": { kec: "Cipari", kab: "Kabupaten Cilacap" },
-  "kertajaya": { kec: "Gandrungmangu", kab: "Kabupaten Cilacap" },
-  "jeruklegi kulon": { kec: "Jeruklegi", kab: "Kabupaten Cilacap" },
-  "sumingkir": { kec: "Jeruklegi", kab: "Kabupaten Cilacap" },
-  "karangpucung": { kec: "Karangpucung", kab: "Kabupaten Cilacap" },
-  "surusunda": { kec: "Karangpucung", kab: "Kabupaten Cilacap" },
-  "bener": { kec: "Majenang", kab: "Kabupaten Cilacap" },
-  "cibeunying": { kec: "Majenang", kab: "Kabupaten Cilacap" },
-  "jenang": { kec: "Majenang", kab: "Kabupaten Cilacap" },
-  "sidamukti": { kec: "Patimuan", kab: "Kabupaten Cilacap" },
-  "kunci": { kec: "Sidareja", kab: "Kabupaten Cilacap" },
-  "purwasari": { kec: "Wanareja", kab: "Kabupaten Cilacap" },
-  "sidomukti": { kec: "Jenawi", kab: "Kabupaten Karanganyar" },
-  "gempolan": { kec: "Kerjo", kab: "Kabupaten Karanganyar" },
-  "kebak": { kec: "Jumantono", kab: "Kabupaten Karanganyar" },
-  "pendem": { kec: "Mojogedang", kab: "Kabupaten Karanganyar" },
-  "pojok": { kec: "Mojogedang", kab: "Kabupaten Karanganyar" },
-  "tlogosari": { kec: "Ayah", kab: "Kabupaten Kebumen" },
-  "karanggayam": { kec: "Karanggayam", kab: "Kabupaten Kebumen" },
-  "aditirto": { kec: "Pejagoan", kab: "Kabupaten Kebumen" },
-  "seboro": { kec: "Sadang", kab: "Kabupaten Kebumen" },
-  "karangcengis": { kec: "Bukateja", kab: "Kabupaten Purbalingga" },
-  "pelumutan": { kec: "Kemangkon", kab: "Kabupaten Purbalingga" },
-  "tlahab kidul": { kec: "Karangreja", kab: "Kabupaten Purbalingga" },
-  "limbangan": { kec: "Kutasari", kab: "Kabupaten Purbalingga" },
-  "lambur": { kec: "Mrebet", kab: "Kabupaten Purbalingga" },
-  "arenan": { kec: "Kaligondang", kab: "Kabupaten Purbalingga" },
-  "pengadegan": { kec: "Pengadegan", kab: "Kabupaten Purbalingga" },
-  "panusupan": { kec: "Rembang", kab: "Kabupaten Purbalingga" },
-  "mayungsari": { kec: "Bener", kab: "Kabupaten Purworejo" },
-  "rimun": { kec: "Loano", kab: "Kabupaten Purworejo" },
-  "bukuran": { kec: "Kalijambe", kab: "Kabupaten Sragen" },
-  "ngebung": { kec: "Kalijambe", kab: "Kabupaten Sragen" },
-  "gabus": { kec: "Ngrampal", kab: "Kabupaten Sragen" },
-  "sambi": { kec: "Sambirejo", kab: "Kabupaten Sragen" },
-  "sigit": { kec: "Tangen", kab: "Kabupaten Sragen" },
-  "kembangsari": { kec: "Kandangan", kab: "Kabupaten Temanggung" },
-  "kemiri": { kec: "Kaloran", kab: "Kabupaten Temanggung" },
-  "gentingsari": { kec: "Bansari", kab: "Kabupaten Temanggung" },
-  "dlimoyo": { kec: "Ngadirejo", kab: "Kabupaten Temanggung" },
-  "gondangwinangun": { kec: "Ngadirejo", kab: "Kabupaten Temanggung" },
-  "pulutan wetan": { kec: "Wuryantoro", kab: "Kabupaten Wonogiri" },
-  "gebangharjo": { kec: "Pracimantoro", kab: "Kabupaten Wonogiri" },
-  "sembukan": { kec: "Sidoharjo", kab: "Kabupaten Wonogiri" },
-  "gunan": { kec: "Slogohimo", kab: "Kabupaten Wonogiri" },
-  "sugihan": { kec: "Jatiroto", kab: "Kabupaten Wonogiri" },
-  "petompon": { kec: "Gajahmungkur", kab: "Kota Semarang" }
-};
 
 // =========================================================
 // GOOGLE MAPS / LEAFLET PICKER CONTROLLER
@@ -484,10 +407,12 @@ const mapPicker = {
     let prov = a.state || 'Jawa Tengah';
 
     const desaKey = desa.toLowerCase();
-    if (PAMSIMAS_VILLAGE_DB[desaKey]) {
-      const info = PAMSIMAS_VILLAGE_DB[desaKey];
-      if (!kec && info.kec) kec = info.kec;
-      if (!kab && info.kab) kab = info.kab;
+    const masterLoc = (window.reportBuilder?.locations || []).find(
+      (l) => (l.desa_key || (l.desa || '').toLowerCase()) === desaKey
+    );
+    if (masterLoc) {
+      if (!kec && masterLoc.kecamatan) kec = masterLoc.kecamatan;
+      if (!kab && masterLoc.kabupaten) kab = masterLoc.kabupaten;
     }
 
     if (kec && !/^kecamatan\s+/i.test(kec)) kec = `Kecamatan ${kec}`;
