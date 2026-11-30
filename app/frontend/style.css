@@ -163,7 +163,8 @@ body {
    HEADER & NAVIGATION
    ========================================================= */
 .app-header {
-  height: 56px;
+  min-height: 56px;
+  height: auto;
   background: rgba(17, 24, 39, 0.85);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -171,7 +172,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 20px;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 8px 20px;
   z-index: 50;
   flex-shrink: 0;
 }
@@ -181,6 +184,7 @@ body {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 300px;
 }
 
 .brand {
@@ -244,6 +248,8 @@ body {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
 }
 
 .header-doc-title {
@@ -258,6 +264,9 @@ body {
 .header-doc-subtitle {
   font-size: 0.68rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-actions {
@@ -265,6 +274,25 @@ body {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+@media (max-width: 1320px) {
+  .brand-tag,
+  .brand-version {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .header-left {
+    flex: 1 1 100%;
+  }
+  .header-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 .doc-meta-chip {
@@ -1040,6 +1068,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .form-group label {
@@ -1049,6 +1078,9 @@ body {
 }
 
 .form-input, .form-select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   background: rgba(10, 13, 20, 0.85);
   border: 1px solid var(--border-input);
   color: var(--text-main);
@@ -1123,7 +1155,7 @@ textarea.form-input::placeholder {
 
 .form-grid-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
 
@@ -2538,7 +2570,7 @@ input[type="file"]::file-selector-button:hover {
 
 .studio-main-grid {
   display: grid;
-  grid-template-columns: minmax(420px, 1fr) minmax(520px, 1.25fr);
+  grid-template-columns: minmax(360px, 1fr) minmax(420px, 1.25fr);
   gap: 18px;
   align-items: start;
 }
@@ -2554,6 +2586,7 @@ input[type="file"]::file-selector-button:hover {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
 .doc-dashboard-panel {
@@ -2562,6 +2595,8 @@ input[type="file"]::file-selector-button:hover {
   border-radius: var(--radius-md);
   padding: 16px 18px;
   margin-bottom: 0;
+  min-width: 0;
+  box-sizing: border-box;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: border-color var(--transition-fast);
 }
@@ -2596,7 +2631,7 @@ input[type="file"]::file-selector-button:hover {
 
 .form-grid-admin {
   display: grid;
-  grid-template-columns: 1fr 90px 1.2fr;
+  grid-template-columns: minmax(0, 1fr) 86px minmax(0, 1.15fr);
   gap: 8px;
   align-items: start;
 }
@@ -2685,8 +2720,18 @@ input[type="file"]::file-selector-button:hover {
 
 .village-loc-grid-3 {
   display: grid;
-  grid-template-columns: 1.1fr 1fr 1.1fr;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr);
   gap: 8px;
+  width: 100%;
+}
+
+@media (max-width: 540px) {
+  .village-loc-grid-3,
+  .form-grid-admin,
+  .form-grid-spt,
+  .form-grid-2 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .village-kab-badge {
@@ -2702,7 +2747,7 @@ input[type="file"]::file-selector-button:hover {
 
 .form-grid-spt {
   display: grid;
-  grid-template-columns: 1.5fr 1fr;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 8px;
   margin-top: 8px;
 }
@@ -2788,6 +2833,8 @@ input[type="file"]::file-selector-button:hover {
   border-radius: var(--radius-md);
   padding: 14px;
   margin-bottom: 12px;
+  min-width: 0;
+  box-sizing: border-box;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -2809,6 +2856,8 @@ input[type="file"]::file-selector-button:hover {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .village-header-right {
