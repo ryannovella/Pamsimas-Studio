@@ -622,7 +622,10 @@ export class ReportBuilder {
       const kabEl = document.getElementById(`sboxKab_${box.id}`);
 
       bindBoxAc(`desa_${box.id}`, desaEl, {
-        getItems: (query) => this.searchVillages(query, box.kabupaten || null),
+        getItems: (query) => {
+          const filtered = this.searchVillages(query, box.kabupaten || null);
+          return (filtered && filtered.length > 0) ? filtered : this.searchVillages(query, null);
+        },
         renderItem: (item, query) => {
           const qClean = (query || '').trim().replace(/^desa\s+/i, '');
           const kabClean = (item.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
@@ -2261,7 +2264,7 @@ export class ReportBuilder {
     box[field] = value;
 
     if (field === 'desa') {
-      const match = this.getLocationMatch(value, box.kabupaten || null);
+      const match = this.getLocationMatch(value, box.kabupaten || null) || this.getLocationMatch(value, null);
       if (match) {
         if (match.kecamatan) {
           box.kecamatan = match.kecamatan;
