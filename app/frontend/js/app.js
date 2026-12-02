@@ -3,7 +3,7 @@
 // =========================================================
 import { PhotoLightbox } from './lightbox.js';
 import { initErrorCatcher } from './errorCatcher.js';
-import { ReportBuilder } from './reportBuilder.js';
+import { ReportBuilder } from './reportBuilder.js?v=4.9';
 import { AppUpdater } from './updater.js';
 import { KeyboardShortcutsManager } from './shortcuts.js';
 
