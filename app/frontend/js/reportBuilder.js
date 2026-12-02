@@ -1356,7 +1356,7 @@ export class ReportBuilder {
     const grid = document.getElementById('studioMainGrid');
     if (grid) grid.classList.toggle('stamp-only-mode', isStamp);
 
-    const hideInStampIds = ['btnToggleAuditPanel', 'btnUploadExistingDocx', 'reportVillagesBadge', 'reportQuickVillageTargetWrap'];
+    const hideInStampIds = ['btnToggleAuditPanel', 'reportVillagesBadge', 'reportQuickVillageTargetWrap'];
     hideInStampIds.forEach(id => {
       const el = document.getElementById(id);
       if (el) el.style.display = isStamp ? 'none' : '';
@@ -1371,8 +1371,10 @@ export class ReportBuilder {
 
     const btnDocx = document.getElementById('btnGenerateReportDocx');
     const btnStampDl = document.getElementById('btnDownloadStampedPhotos');
+    const btnStampDocxDl = document.getElementById('btnDownloadStampedDocx');
     if (btnDocx) btnDocx.style.display = isStamp ? 'none' : 'flex';
     if (btnStampDl) btnStampDl.style.display = isStamp ? 'flex' : 'none';
+    if (btnStampDocxDl) btnStampDocxDl.style.display = (isStamp && this.activeStampDocxFile) ? 'flex' : 'none';
 
     const stampMultiSection = document.getElementById('stampMultiLocationSection');
     const mainDropZone = document.getElementById('reportPhotoDropZone');
@@ -3462,6 +3464,166 @@ export class ReportBuilder {
     }
     if (window.errorCatcher && typeof window.errorCatcher.showToast === 'function') {
       window.errorCatcher.showToast(finalMsg, 'warning');
+    }
+  }
+
+  triggerUploadDocx() {
+    const inputId = (this.studioMode === 'stamp') ? 'stampDocxUploadInput' : 'reportExistingDocxInput';
+    const el = document.getElementById(inputId);
+    if (el) el.click();
+  }
+
+  async handleStampDocxUpload(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.docx')) {
+      this.showWarning('Harap pilih berkas laporan Word (.docx) yang valid.');
+      return;
+    }
+
+    const statusEl = document.getElementById('stampDocxUploadStatus');
+    const btnUpload = document.getElementById('btnStampUploadDocx');
+    if (btnUpload) btnUpload.disabled = true;
+    if (statusEl) statusEl.textContent = `Membaca foto lapangan dari "${file.name}"...`;
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const res = await fetch('/api/report/import_existing_docx', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Server status ${res.status}`);
+      }
+
+      const extracted = Array.isArray(data.photos) ? data.photos : [];
+      if (extracted.length === 0) {
+        throw new Error('Tidak ditemukan foto lapangan di dalam dokumen .docx ini.');
+      }
+
+      this.activeStampDocxFile = file;
+      if (!this.stampBoxes || this.stampBoxes.length === 0) {
+        this.stampBoxes = [{ id: 'sbox_1', desa: '', kecamatan: '', kabupaten: '', dusun: '', lat: '', lon: '', customAddress: '' }];
+      }
+      const box = this.stampBoxes[0];
+      const firstPhoto = extracted[0] || {};
+      box.desa = firstPhoto.desa || box.desa || '';
+      box.kecamatan = firstPhoto.kecamatan || box.kecamatan || '';
+      box.kabupaten = (firstPhoto.kabupaten || box.kabupaten || '').replace(/^(?:Kabupaten|Kota)\s*/i, '').trim();
+      box.dusun = firstPhoto.dusun || box.dusun || '';
+      box.lat = firstPhoto.lat || box.lat || '';
+      box.lon = firstPhoto.lon || box.lon || '';
+
+      this.photos = extracted.map(p => ({
+        id: 'p_' + Math.random().toString(36).slice(2, 11),
+        stampBoxId: box.id,
+        filename: p.filename || 'foto.jpg',
+        dataUrl: p.dataUrl || p.url || '',
+        originalDataUrl: p.dataUrl || p.url || '',
+        naturalWidth: p.width || 0,
+        naturalHeight: p.height || 0,
+        is_portrait: !!(p.height && p.width && p.height > p.width * 1.05),
+        is_mismatched: false,
+        timeStr: p.time_str || p.timeStr || '',
+        lat: p.lat || '',
+        lon: p.lon || '',
+        desa: p.desa || box.desa || '',
+        kecamatan: p.kecamatan || box.kecamatan || '',
+        kabupaten: p.kabupaten || (box.kabupaten ? `Kabupaten ${box.kabupaten}` : ''),
+        provinsi: p.provinsi || 'Jawa Tengah',
+        dusun: p.dusun || '',
+        customAddress: p.custom_address || '',
+        address_mode: p.address_mode || 'natural',
+        font_scale: p.font_scale || 1.0,
+        alreadyStamped: !!p.has_timestamp,
+        has_timestamp: !!p.has_timestamp,
+        is_original: !!p.has_timestamp,
+        is_cropped: false
+      }));
+
+      if (statusEl) {
+        statusEl.innerHTML = `<strong>${this.escapeHtml(file.name)}</strong> • ${this.photos.length} foto lapangan terdeteksi siap diberi timestamp.`;
+      }
+      const btnClear = document.getElementById('btnStampClearDocx');
+      if (btnClear) btnClear.style.display = 'inline-flex';
+      const btnDlDocx = document.getElementById('btnDownloadStampedDocx');
+      if (btnDlDocx) btnDlDocx.style.display = 'flex';
+
+      this.renderStampBoxes();
+      this.renderPhotos();
+      this.updateStampDownloadButtonState();
+    } catch (err) {
+      this.showWarning(err.message || 'Gagal membaca laporan .docx');
+      if (statusEl) statusEl.textContent = 'Gagal membaca file .docx. Coba unggah ulang.';
+    } finally {
+      if (btnUpload) btnUpload.disabled = false;
+      if (event?.target) event.target.value = '';
+    }
+  }
+
+  clearStampDocx() {
+    this.activeStampDocxFile = null;
+    const inp = document.getElementById('stampDocxUploadInput');
+    if (inp) inp.value = '';
+    const statusEl = document.getElementById('stampDocxUploadStatus');
+    if (statusEl) statusEl.textContent = 'Unggah file laporan .docx untuk otomatis mendeteksi foto lapangan & memberi timestamp tanpa mengubah isi laporan.';
+    const btnClear = document.getElementById('btnStampClearDocx');
+    if (btnClear) btnClear.style.display = 'none';
+    const btnDlDocx = document.getElementById('btnDownloadStampedDocx');
+    if (btnDlDocx) btnDlDocx.style.display = 'none';
+  }
+
+  async downloadStampedDocx() {
+    if (!this.activeStampDocxFile) {
+      this.showWarning('Unggah file laporan (.docx) terlebih dahulu.');
+      return;
+    }
+    const btn = document.getElementById('btnDownloadStampedDocx');
+    const txt = document.getElementById('btnDownloadStampedDocxText');
+    if (btn) btn.disabled = true;
+    if (txt) txt.textContent = 'Menyematkan Timestamp ke .docx...';
+
+    try {
+      const photosMeta = this.photos.map(p => ({
+        filename: p.filename,
+        timeStr: p.timeStr || '',
+        lat: p.lat || '',
+        lon: p.lon || '',
+        desa: p.desa || '',
+        kecamatan: p.kecamatan || '',
+        kabupaten: p.kabupaten || '',
+        provinsi: p.provinsi || 'Jawa Tengah',
+        dusun: p.dusun || '',
+        customAddress: p.customAddress || '',
+        address_mode: p.address_mode || 'natural',
+        font_scale: p.font_scale || 1.0,
+        alreadyStamped: !!(p.alreadyStamped || p.is_original)
+      }));
+
+      const formData = new FormData();
+      formData.append('file', this.activeStampDocxFile);
+      formData.append('photos_json', JSON.stringify(photosMeta));
+
+      const res = await fetch('/api/report/stamp_docx_photos', { method: 'POST', body: formData });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || `Server status ${res.status}`);
+      }
+
+      const a = document.createElement('a');
+      a.href = data.download_url;
+      a.download = data.filename || 'Laporan_Stamped.docx';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      if (window.errorCatcher && typeof window.errorCatcher.showToast === 'function') {
+        window.errorCatcher.showToast(`Berhasil memberi timestamp ke ${data.stamped_count} foto di dalam laporan .docx!`, 'success');
+      }
+    } catch (err) {
+      this.showWarning(err.message || 'Gagal menyematkan timestamp ke laporan .docx');
+    } finally {
+      if (btn) btn.disabled = false;
+      if (txt) txt.textContent = 'Stempel & Download Laporan (.docx)';
     }
   }
 

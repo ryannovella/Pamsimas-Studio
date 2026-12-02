@@ -54,8 +54,8 @@ def detect_timestamp(source: Union[str, bytes, Image.Image, np.ndarray]) -> Dict
             "error": str(e)
         }
 
-    # Inspect the bottom 35% of the image (right & center area where timestamps sit)
-    bot_ratio = 0.35
+    # Inspect the bottom 48% across full width (covers both bottom-right Pamsimas/GPS and bottom-left Timemark)
+    bot_ratio = 0.48
     bot_h = int(h * bot_ratio)
     if bot_h <= 10 or w <= 20:
         return {
@@ -63,11 +63,13 @@ def detect_timestamp(source: Union[str, bytes, Image.Image, np.ndarray]) -> Dict
             "confidence": 0.0,
             "detected_lines_count": 0,
             "shadowed_pixels": 0,
-            "suggested_crop_bottom": 0.18
+            "suggested_crop_bottom": 0.18,
+            "stamp_corner": None,
+            "suggested_crop_keep_ratio": 1.0,
         }
 
-    # Focus on the bottom strip across horizontal span (from 20% width to 100% width)
-    crop = img[h - bot_h:, int(w * 0.20):]
+    crop_y_offset = h - bot_h
+    crop = img[crop_y_offset:, :]
     ch, cw = crop.shape[:2]
 
     b, g, r = crop[:, :, 0].astype(int), crop[:, :, 1].astype(int), crop[:, :, 2].astype(int)
@@ -178,22 +180,43 @@ def detect_timestamp(source: Union[str, bytes, Image.Image, np.ndarray]) -> Dict
 
     has_timestamp = len(genuine_clusters) > 0 and shadowed_count >= 650
 
-    # Calculate optimal crop percentage
+    stamp_corner = None
+    suggested_crop_keep_ratio = 1.0
     if has_timestamp and topmost_line_y < ch:
+        # Determine bounding box of all genuine cluster lines in full-image coordinates
+        all_items = [item for cl in genuine_clusters for item in cl]
+        min_x = min(item["x"] for item in all_items)
+        max_x = max(item["x_right"] for item in all_items)
+        min_y_full = crop_y_offset + topmost_line_y
+        avg_x_center = sum(item["x"] + item["w"] * 0.5 for item in all_items) / len(all_items)
+        stamp_corner = "bottom_left" if avg_x_center < (cw * 0.48) else "bottom_right"
+
         # Distance from top of the highest text line to the bottom of the full image
         stamp_span_px = ch - topmost_line_y
-        # Add 15% safety margin to ensure full removal of timestamp and shadow
-        safe_crop_px = min(int(h * 0.38), int(stamp_span_px * 1.15))
+        safe_crop_px = min(int(h * 0.48), int(stamp_span_px * 1.15))
         suggested_crop_bottom = round(safe_crop_px / h, 3)
+
+        if stamp_corner == "bottom_left":
+            # Anchor top-right (w, 0): clearing either y > min_y_full OR x < max_x removes the stamp
+            keep_y = max(0.45, (min_y_full / h) - 0.04)
+            keep_x = max(0.45, ((w - max_x) / w) - 0.08)
+            suggested_crop_keep_ratio = round(min(0.88, max(keep_y, keep_x)), 3)
+        else:
+            keep_y = max(0.55, (min_y_full / h) - 0.03)
+            keep_x = max(0.55, (min_x / w) - 0.02)
+            suggested_crop_keep_ratio = round(min(0.88, max(keep_y, keep_x)), 3)
+
         confidence = min(0.99, round(0.70 + (len(genuine_clusters[0]) * 0.05) + (shadowed_count / 15000.0), 2))
     else:
-        suggested_crop_bottom = 0.18  # default standard bottom crop (~18%)
+        suggested_crop_bottom = 0.18
         confidence = 0.0
 
     return {
         "has_timestamp": bool(has_timestamp),
         "confidence": float(confidence),
-        "detected_lines_count": int(len(valid_lines)),
-        "shadowed_pixels": int(shadowed_count),
-        "suggested_crop_bottom": float(suggested_crop_bottom)
+        "detected_lines_count": len(valid_lines),
+        "shadowed_pixels": shadowed_count,
+        "suggested_crop_bottom": float(suggested_crop_bottom),
+        "stamp_corner": stamp_corner,
+        "suggested_crop_keep_ratio": float(suggested_crop_keep_ratio),
     }

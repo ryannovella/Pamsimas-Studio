@@ -18,6 +18,7 @@ from app.backend.config import (
     OUTPUT_DIR, SERVER_HOST, SERVER_PORT
 )
 from app.backend.stamper import stamp_to_bytes, apply_stamp
+from app.backend.stamp_detector import detect_timestamp
 from app.backend.docx_service import KNOWN_LOCATIONS, run_periodic_cleanup
 from app.backend.geocoding_service import reverse_geocode, search_location
 from app.backend.logger import log_error, get_recent_logs, clear_logs, ERROR_LOG_PATH
@@ -485,7 +486,7 @@ def _resolve_photo_bytes_list(photos_req):
     return processed_photos
 
 
-def _render_stamped_photo_bytes(photo_item: dict) -> bytes:
+def _render_stamped_photo_bytes(photo_item: dict, output_format: str = "JPEG") -> bytes:
     """Renders a single photo with normalized 4:3 RGB format and optional official Pamsimas watermark."""
     img_bytes = photo_item["bytes"]
     is_original = bool(
@@ -551,7 +552,11 @@ def _render_stamped_photo_bytes(photo_item: dict) -> bytes:
         out_img = pil_img
 
     buf = io.BytesIO()
-    out_img.save(buf, format="JPEG", quality=92)
+    fmt = (output_format or "JPEG").upper()
+    if fmt == "PNG":
+        out_img.save(buf, format="PNG", optimize=True)
+    else:
+        out_img.save(buf, format="JPEG", quality=92)
     out_img.close()
     return buf.getvalue()
 
@@ -816,6 +821,157 @@ def api_report_import_existing_docx():
             try:
                 if os.path.isfile(tmp_p):
                     os.remove(tmp_p)
+            except Exception:
+                pass
+
+
+def _crop_existing_stamp_from_corner(raw_bytes: bytes) -> tuple:
+    """Detects an existing embedded timestamp and crops from the opposite corner to remove it cleanly."""
+    det = detect_timestamp(raw_bytes)
+    if not det.get("has_timestamp"):
+        return raw_bytes, False
+
+    keep_ratio = float(det.get("suggested_crop_keep_ratio") or 0.65)
+    keep_ratio = max(0.42, min(0.90, keep_ratio))
+    corner = det.get("stamp_corner") or "bottom_right"
+
+    with Image.open(io.BytesIO(raw_bytes)) as im:
+        im.load()
+        w, h = im.size
+        cw = max(16, int(round(w * keep_ratio)))
+        ch = max(16, int(round(h * keep_ratio)))
+        if corner == "bottom_left":
+            # Trim Timemark top-right logo (y < 11.5%) & right-edge vertical serial (x > 95.5%),
+            # while anchoring from top-right so the bottom-left timestamp block is also cropped out.
+            x1 = max(16, int(round(w * 0.955)))
+            y0 = min(h - 16, int(round(h * 0.115)))
+            eff_keep = min(keep_ratio, 0.56)
+            cw = max(16, min(x1, int(round(w * eff_keep))))
+            ch = max(16, min(h - y0, int(round(h * eff_keep))))
+            cropped = im.crop((x1 - cw, y0, x1, y0 + ch))
+        else:
+            # Anchor top-left (0, 0) so bottom-right timestamp is cropped out
+            cropped = im.crop((0, 0, cw, ch))
+        buf = io.BytesIO()
+        cropped.convert("RGB").save(buf, format="JPEG", quality=95)
+        return buf.getvalue(), True
+
+
+def stamp_docx_photos_in_place(src_docx_path: str, out_docx_path: str, photos_meta: list = None) -> dict:
+    """Stamps field photos inside an existing .docx in-place while preserving all other document content."""
+    auto_mode = photos_meta is None
+    if auto_mode:
+        inspected = inspect_and_import_monev_docx(src_docx_path)
+        if not inspected.get("success"):
+            return {"success": False, "error": inspected.get("error", "Gagal membaca berkas .docx")}
+        photos_meta = inspected.get("photos", [])
+
+    meta_by_media = {}
+    for idx, p in enumerate(photos_meta):
+        fname = os.path.basename((p.get("filename") or "").strip())
+        if not fname:
+            continue
+        meta_by_media[f"word/media/{fname}"] = {
+            "bytes": None,
+            "time_str": p.get("time_str") or p.get("timeStr") or "",
+            "lat": p.get("lat") or "",
+            "lon": p.get("lon") or "",
+            "dusun": p.get("dusun") or "",
+            "desa": p.get("desa") or "",
+            "kecamatan": p.get("kecamatan") or "",
+            "kabupaten": p.get("kabupaten") or "",
+            "provinsi": p.get("provinsi") or "Jawa Tengah",
+            "custom_address": p.get("custom_address") or p.get("customAddress") or "",
+            "address_mode": p.get("address_mode") or p.get("addressMode") or "natural",
+            "font_scale": p.get("font_scale") or p.get("fontScale") or 1.0,
+            "already_stamped": False if auto_mode else bool(p.get("skipStamp")),
+            "crop_existing_stamp": bool(p.get("crop_existing_stamp", True)),
+        }
+
+    stamped_count = 0
+    cropped_count = 0
+    os.makedirs(os.path.dirname(os.path.abspath(out_docx_path)), exist_ok=True)
+    with zipfile.ZipFile(src_docx_path, "r") as zin, zipfile.ZipFile(out_docx_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            raw_bytes = zin.read(item.filename)
+            if item.filename in meta_by_media:
+                p_item = dict(meta_by_media[item.filename])
+                if not p_item["already_stamped"] and (p_item["time_str"] or "").strip():
+                    img_bytes = raw_bytes
+                    if p_item.get("crop_existing_stamp", True):
+                        img_bytes, was_cropped = _crop_existing_stamp_from_corner(raw_bytes)
+                        if was_cropped:
+                            cropped_count += 1
+                    p_item["bytes"] = img_bytes
+                    out_fmt = "PNG" if item.filename.lower().endswith(".png") else "JPEG"
+                    rendered = _render_stamped_photo_bytes(p_item, output_format=out_fmt)
+                    zout.writestr(item.filename, rendered)
+                    stamped_count += 1
+                    continue
+            zout.writestr(item.filename, raw_bytes)
+
+    return {"success": True, "stamped_count": stamped_count, "cropped_count": cropped_count, "output_path": out_docx_path}
+
+
+@app.route("/api/report/stamp_docx_photos", method="POST")
+def api_report_stamp_docx_photos():
+    """Uploads a .docx report, stamps its field photos in-place, and returns a download link."""
+    save_path = None
+    try:
+        _trigger_background_cleanup(force=False)
+        upload = request.files.get("file") or request.files.get("files")
+        raw_filename = os.path.basename(getattr(upload, "filename", "") or "") if upload else ""
+        if not upload or not raw_filename.lower().endswith(".docx"):
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"success": False, "error": "Harap unggah berkas Word (.docx) yang valid"})
+
+        raw_photos_json = (request.forms.get("photos_json") or "").strip()
+        photos_meta = None
+        if raw_photos_json:
+            photos_meta = json.loads(raw_photos_json)
+            if not isinstance(photos_meta, list):
+                response.status = 400
+                response.content_type = "application/json"
+                return json.dumps({"success": False, "error": "Format photos_json tidak valid"})
+
+        os.makedirs(DOCX_UPLOADS_DIR, exist_ok=True)
+        os.makedirs(OUTPUT_DIR, exist_ok=True)
+        uploads_root = os.path.abspath(DOCX_UPLOADS_DIR)
+        safe_filename = re.sub(r"[^A-Za-z0-9._\-\s()]", "_", raw_filename).strip() or "laporan.docx"
+        save_path = os.path.abspath(os.path.join(uploads_root, f"stamp_{uuid.uuid4().hex[:8]}_{safe_filename}"))
+        if os.path.commonpath([uploads_root, save_path]) != uploads_root:
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps({"success": False, "error": "Nama berkas tidak valid"})
+        upload.save(save_path)
+
+        base_name = os.path.splitext(safe_filename)[0]
+        out_name = f"{base_name}_Stamped_{uuid.uuid4().hex[:6]}.docx"
+        out_path = os.path.abspath(os.path.join(OUTPUT_DIR, out_name))
+
+        res = stamp_docx_photos_in_place(save_path, out_path, photos_meta=photos_meta)
+        if not res.get("success"):
+            response.status = 400
+            response.content_type = "application/json"
+            return json.dumps(res)
+
+        response.content_type = "application/json"
+        return json.dumps({
+            "success": True,
+            "filename": out_name,
+            "stamped_count": res["stamped_count"],
+            "download_url": f"/api/report/download/{out_name}",
+        })
+    except Exception as e:
+        log_error("api_report_stamp_docx_photos", e)
+        response.status = 500
+        response.content_type = "application/json"
+        return json.dumps({"success": False, "error": str(e)})
+    finally:
+        if save_path and os.path.isfile(save_path):
+            try:
+                os.remove(save_path)
             except Exception:
                 pass
 

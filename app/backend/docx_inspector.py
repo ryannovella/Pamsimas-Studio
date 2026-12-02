@@ -5,7 +5,7 @@ import hashlib
 import docx
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
-from app.backend.docx_service import parse_document, lookup_location, fuzzy_match_village
+from app.backend.docx_service import parse_document, lookup_location, fuzzy_match_village, is_indonesian_word
 from app.backend.logger import log_error
 from app.backend.date_utils import (
     INDO_MONTH_MAP, INDO_MONTH_NAMES, parse_date_range_str, get_next_working_day_iso
@@ -363,10 +363,25 @@ def inspect_and_import_monev_docx(docx_path: str) -> Dict[str, Any]:
             break
 
         if in_hasil_section and txt:
-            # Heading desa harus diawali pola 'Desa <Nama>' (bukan kalimat narasi seperti 'Hasil monitoring...')
-            m_des = re.match(r"^(?:\d+[\.\)]\s*)?Desa\s+([A-Za-z0-9]+)(?:[\s,]+(?:Kecamatan|Kec\.?)\s+([A-Za-z0-9]+))?(?:[\s,]+(?:Kabupaten|Kab\.?|Kota)\s+([A-Za-z0-9]+))?", txt, re.I)
+            # Heading desa harus diawali pola 'Desa <Nama>' (bukan kalimat narasi seperti 'Desa X berada di...')
+            m_des = re.match(
+                r"^(?:\d+[\.\)]\s*)?Desa\s+([A-Za-z0-9]+(?:\s+(?!(?:Kecamatan|Kec\.?|Kabupaten|Kab\.?|Kota)\b)[A-Za-z0-9]+)?)"
+                r"(?:[\s,]+(?:Kecamatan|Kec\.?)\s+([A-Za-z0-9]+(?:\s+(?!(?:Kabupaten|Kab\.?|Kota)\b)[A-Za-z0-9]+)?))?"
+                r"(?:[\s,]+(?:Kabupaten|Kab\.?|Kota)\s+([A-Za-z0-9]+(?:\s+[A-Za-z0-9]+)?))?",
+                txt,
+                re.I,
+            )
             is_intro_sentence = bool(re.match(r"^(?:Hasil|Berdasarkan|Progres|Pelaksanaan|Kegiatan|Pekerjaan|Adapun|Catatan)\b", txt, re.I))
-            is_heading = m_des and len(txt.split()) <= 10 and not is_intro_sentence
+            has_admin_suffix = bool(m_des and (m_des.group(2) or m_des.group(3)))
+            desa_words = m_des.group(1).strip().split() if m_des else []
+            has_narrative_verb = len(desa_words) >= 2 and is_indonesian_word(desa_words[1])
+            is_heading = (
+                bool(m_des)
+                and not is_intro_sentence
+                and not has_narrative_verb
+                and (has_admin_suffix or (len(txt.split()) <= 4 and not txt.endswith(".")))
+                and len(txt.split()) <= 10
+            )
 
             if is_heading and m_des:
                 desa_name = fuzzy_match_village(m_des.group(1).strip())

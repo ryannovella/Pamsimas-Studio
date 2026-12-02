@@ -20,6 +20,40 @@ from app.backend.date_utils import (
     INDO_MONTH_MAP, INDO_MONTH_NAMES, INDO_DAYS, extract_date_range
 )
 
+KABUPATEN_COORDS: Dict[str, Tuple[str, str, str]] = {
+    "banjarnegara": ("-7.398700", "109.697400", "Kabupaten Banjarnegara"),
+    "banyumas": ("-7.424400", "109.230200", "Kabupaten Banyumas"),
+    "batang": ("-6.992600", "109.832400", "Kabupaten Batang"),
+    "blora": ("-6.969800", "111.418600", "Kabupaten Blora"),
+    "boyolali": ("-7.536000", "110.596000", "Kabupaten Boyolali"),
+    "brebes": ("-6.998400", "108.948200", "Kabupaten Brebes"),
+    "cilacap": ("-7.516200", "108.924800", "Kabupaten Cilacap"),
+    "demak": ("-6.894600", "110.638400", "Kabupaten Demak"),
+    "grobogan": ("-7.086400", "110.916200", "Kabupaten Grobogan"),
+    "jepara": ("-6.588800", "110.668400", "Kabupaten Jepara"),
+    "karanganyar": ("-7.596200", "110.952100", "Kabupaten Karanganyar"),
+    "kebumen": ("-7.669800", "109.652100", "Kabupaten Kebumen"),
+    "kendal": ("-6.982400", "110.184600", "Kabupaten Kendal"),
+    "klaten": ("-7.705800", "110.606200", "Kabupaten Klaten"),
+    "kudus": ("-6.804800", "110.840600", "Kabupaten Kudus"),
+    "magelang": ("-7.585500", "110.297400", "Kabupaten Magelang"),
+    "pati": ("-6.755800", "111.038000", "Kabupaten Pati"),
+    "pekalongan": ("-7.026800", "109.618400", "Kabupaten Pekalongan"),
+    "pemalang": ("-6.986200", "109.382400", "Kabupaten Pemalang"),
+    "purbalingga": ("-7.388500", "109.363800", "Kabupaten Purbalingga"),
+    "purworejo": ("-7.714200", "110.008600", "Kabupaten Purworejo"),
+    "rembang": ("-6.708600", "111.341600", "Kabupaten Rembang"),
+    "semarang": ("-7.148600", "110.428400", "Kabupaten Semarang"),
+    "kota semarang": ("-6.993200", "110.420300", "Kota Semarang"),
+    "sragen": ("-7.426600", "111.022200", "Kabupaten Sragen"),
+    "sukoharjo": ("-7.682400", "110.834200", "Kabupaten Sukoharjo"),
+    "tegal": ("-7.018400", "109.142600", "Kabupaten Tegal"),
+    "temanggung": ("-7.316400", "110.175800", "Kabupaten Temanggung"),
+    "wonogiri": ("-7.813600", "110.925400", "Kabupaten Wonogiri"),
+    "wonosobo": ("-7.361400", "109.902600", "Kabupaten Wonosobo"),
+}
+_KABUPATEN_NAME_KEYS = set(KABUPATEN_COORDS.keys())
+
 KNOWN_LOCATIONS: List[Dict[str, str]] = []
 KNOWN_COORDS: Dict[str, Tuple[str, str, str, str]] = {
     "karanganyar": ("-7.596200", "110.952100", "Karanganyar", "Kabupaten Karanganyar"),
@@ -201,11 +235,44 @@ def fuzzy_match_village(desa_name: str, cutoff: float = 0.85) -> str:
     return desa_name.strip().title()
 
 
+def _fallback_kab_from_hint(doc_text_hint: str, kec_hint: str = "") -> Tuple[str, str, str, str]:
+    """Resolves county coordinates from doc_text_hint before falling back to Kabupaten Magelang."""
+    hint = (doc_text_hint or "").strip()
+    if hint:
+        if re.search(r"\bKota\s+Semarang\b", hint, re.I):
+            lat_k, lon_k, full_k = KABUPATEN_COORDS["kota semarang"]
+            return (lat_k, lon_k, kec_hint, full_k)
+
+        kab_counts: Dict[str, int] = {}
+        for k_key in KABUPATEN_COORDS:
+            if k_key == "kota semarang":
+                continue
+            cnt = len(re.findall(rf"\b(?:Kabupaten|Kab\.?)\s+{re.escape(k_key)}\b", hint, re.I))
+            if cnt > 0:
+                kab_counts[k_key] = cnt
+        if kab_counts:
+            best_k = max(kab_counts.items(), key=lambda x: x[1])[0]
+            lat_k, lon_k, full_k = KABUPATEN_COORDS[best_k]
+            return (lat_k, lon_k, kec_hint, full_k)
+
+        found_kabs = [
+            k_key for k_key in KABUPATEN_COORDS
+            if k_key != "kota semarang" and re.search(rf"\b{re.escape(k_key)}\b", hint, re.I)
+        ]
+        if found_kabs:
+            non_semarang = [k for k in found_kabs if k != "semarang"]
+            chosen = non_semarang[0] if non_semarang else found_kabs[0]
+            lat_k, lon_k, full_k = KABUPATEN_COORDS[chosen]
+            return (lat_k, lon_k, kec_hint, full_k)
+
+    return ("-7.500000", "110.500000", kec_hint, "Kabupaten Magelang")
+
+
 def lookup_location(desa_name: str, kec_hint: str = "", doc_text_hint: str = "") -> Tuple[str, str, str, str]:
     corrected_desa = fuzzy_match_village(desa_name)
     d_key = corrected_desa.lower().strip()
     if not d_key:
-        return ("-7.500000", "110.500000", kec_hint, "Kabupaten Magelang")
+        return _fallback_kab_from_hint(doc_text_hint, kec_hint)
 
     matching = [loc for loc in KNOWN_LOCATIONS if loc["desa_key"] == d_key]
 
@@ -233,7 +300,7 @@ def lookup_location(desa_name: str, kec_hint: str = "", doc_text_hint: str = "")
         lat, lon, def_kec, def_kab = KNOWN_COORDS[d_key]
         return (lat, lon, kec_hint or def_kec, def_kab)
 
-    return ("-7.500000", "110.500000", kec_hint, "Kabupaten Magelang")
+    return _fallback_kab_from_hint(doc_text_hint, kec_hint)
 
 
 def clear_media_cache(keep_tokens: Optional[List[str]] = None, max_age_hours: float = 24.0):
@@ -506,14 +573,18 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
                 if v_name.lower() not in ('tersebut', 'ini', 'dan', 'pada', 'tingkat', 'wonogiri', 'karanganyar') and v_name not in detected_villages:
                     detected_villages.append(v_name)
             for k in KNOWN_COORDS.keys():
-                if k not in ['wonogiri', 'karanganyar', 'sragen', 'magelang', 'kebumen'] and re.search(rf'\b{k}\b', part, re.IGNORECASE):
+                if k not in _KABUPATEN_NAME_KEYS and re.search(rf'\b{re.escape(k)}\b', part, re.IGNORECASE):
                     v_matched = fuzzy_match_village(k)
                     if v_matched not in detected_villages:
                         detected_villages.append(v_matched)
 
-        for m_h in re.finditer(r'\bDesa\s+([A-Z][a-z0-9]+)\s*(?:,|\s+)\s*(?:Kab\.?|Kabupaten|Kec\.?|Kecamatan)\b', full_text):
+        for m_h in re.finditer(r'\bDesa\s+([A-Z][a-z0-9]+(?:\s+(?!(?:Kab\.?|Kabupaten|Kec\.?|Kecamatan)\b)[A-Z][a-z0-9]+)?)\s*(?:,|\s+)\s*(?:(Kab\.?|Kabupaten)|(Kec\.?|Kecamatan))\b', full_text):
             v_name = fuzzy_match_village(m_h.group(1).strip())
-            if v_name.lower() not in ('wonogiri', 'karanganyar', 'tersebut', 'ini', 'dan', 'pada', 'tingkat', 'penerima', 'sesuai', 'adalah', 'di', 'yang') and v_name not in detected_villages:
+            has_kec = bool(m_h.group(3))
+            blocked_words = {'tersebut', 'ini', 'dan', 'pada', 'tingkat', 'penerima', 'sesuai', 'adalah', 'di', 'yang'}
+            if not has_kec:
+                blocked_words |= {'wonogiri', 'karanganyar', 'temanggung', 'magelang', 'sragen'}
+            if v_name.lower() not in blocked_words and v_name not in detected_villages:
                 detected_villages.append(v_name)
 
         if not detected_villages:
@@ -531,14 +602,14 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
 
         if not detected_villages:
             for k in KNOWN_COORDS.keys():
-                if k not in ['wonogiri', 'karanganyar', 'sragen', 'magelang', 'kebumen', 'banyumas', 'purbalingga', 'temanggung'] and not is_indonesian_word(k) and re.search(rf'\b{k}\b', full_text, re.IGNORECASE):
+                if k not in _KABUPATEN_NAME_KEYS and not is_indonesian_word(k) and re.search(rf'\b{re.escape(k)}\b', full_text, re.IGNORECASE):
                     v_cap = fuzzy_match_village(k)
                     if v_cap not in detected_villages and not is_indonesian_word(v_cap):
                         detected_villages.append(v_cap)
 
         if not detected_villages:
             for k in KNOWN_COORDS.keys():
-                if not is_indonesian_word(k) and re.search(rf'\b{k}\b', combined_text, re.IGNORECASE):
+                if k not in _KABUPATEN_NAME_KEYS and not is_indonesian_word(k) and re.search(rf'\b{re.escape(k)}\b', combined_text, re.IGNORECASE):
                     v_matched = fuzzy_match_village(k)
                     if not is_indonesian_word(v_matched):
                         detected_villages.append(v_matched)
@@ -602,7 +673,8 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
 
         _invalid_desa_words = {
             'wonogiri', 'karanganyar', 'tersebut', 'ini', 'dan', 'pada',
-            'tingkat', 'penerima', 'sesuai', 'adalah', 'di', 'yang', 'atau'
+            'tingkat', 'penerima', 'sesuai', 'adalah', 'di', 'yang', 'atau',
+            'pamsimas', 'sasaran', 'usulan', 'calon', 'pengganti'
         }
 
         def _extract_loc_from_text(txt_val: str):
@@ -642,7 +714,8 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
                         if v_cand and v_cand.lower() not in _invalid_desa_words:
                             d_out = v_cand
             if d_out and d_out.lower() in _invalid_desa_words:
-                d_out = ""
+                if not (k_out and d_out.lower() in ('wonogiri', 'karanganyar', 'temanggung', 'magelang', 'sragen')):
+                    d_out = ""
             return d_out, k_out, kb_out
 
         def _register_table_village(d_val: str, k_val: str):
