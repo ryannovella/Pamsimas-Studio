@@ -3477,7 +3477,7 @@ export class ReportBuilder {
     const file = event?.target?.files?.[0];
     if (!file) return;
     if (!file.name.toLowerCase().endsWith('.docx')) {
-      this.showWarning('Harap pilih berkas laporan Word (.docx) yang valid.');
+      this.showToast('Harap pilih berkas laporan Word (.docx) yang valid.', 'warning');
       return;
     }
 
@@ -3550,9 +3550,9 @@ export class ReportBuilder {
 
       this.renderStampBoxes();
       this.renderPhotos();
-      this.updateStampDownloadButtonState();
+      this.showToast(`Berhasil membaca ${this.photos.length} foto lapangan dari "${file.name}".`, 'success');
     } catch (err) {
-      this.showWarning(err.message || 'Gagal membaca laporan .docx');
+      this.showToast(err.message || 'Gagal membaca laporan .docx', 'error');
       if (statusEl) statusEl.textContent = 'Gagal membaca file .docx. Coba unggah ulang.';
     } finally {
       if (btnUpload) btnUpload.disabled = false;
@@ -3574,7 +3574,7 @@ export class ReportBuilder {
 
   async downloadStampedDocx() {
     if (!this.activeStampDocxFile) {
-      this.showWarning('Unggah file laporan (.docx) terlebih dahulu.');
+      this.showToast('Unggah file laporan (.docx) terlebih dahulu.', 'warning');
       return;
     }
     const btn = document.getElementById('btnDownloadStampedDocx');
@@ -3616,11 +3616,9 @@ export class ReportBuilder {
       a.click();
       a.remove();
 
-      if (window.errorCatcher && typeof window.errorCatcher.showToast === 'function') {
-        window.errorCatcher.showToast(`Berhasil memberi timestamp ke ${data.stamped_count} foto di dalam laporan .docx!`, 'success');
-      }
+      this.showToast(`Berhasil memberi timestamp ke ${data.stamped_count} foto di dalam laporan .docx!`, 'success');
     } catch (err) {
-      this.showWarning(err.message || 'Gagal menyematkan timestamp ke laporan .docx');
+      this.showToast(err.message || 'Gagal menyematkan timestamp ke laporan .docx', 'error');
     } finally {
       if (btn) btn.disabled = false;
       if (txt) txt.textContent = 'Stempel & Download Laporan (.docx)';
