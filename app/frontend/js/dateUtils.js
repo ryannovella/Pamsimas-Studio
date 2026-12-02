@@ -723,24 +723,39 @@ export function generateTripSchedule({
   const nonRoundSecPool = [18, 23, 27, 34, 38, 42, 47, 53, 58];
   const finalSchedule = new Array(photoCount);
 
+  const hashSeed = (str) => {
+    let h = 2166136261;
+    for (let c = 0; c < str.length; c++) {
+      h ^= str.charCodeAt(c);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  };
+
   const sortedDays = Object.keys(byDay).sort();
   sortedDays.forEach((isoDate, dayIdx) => {
     const dayPhotos = byDay[isoDate];
     const k = dayPhotos.length;
     const parts = isoDate.split('-').map(Number);
 
-    let dayStart = startMin + ((dayIdx * 9 + 4) % 19);
+    const firstVName = (dayPhotos[0]?.village?.desa || '') + '_' + isoDate;
+    const daySeed = hashSeed(firstVName) + dayIdx * 97;
+
+    // Wider per-day start/end window variation so consecutive days/villages don't mirror each other
+    const maxStartShift = Math.min(48, Math.max(10, Math.floor((endMin - startMin) * 0.14)));
+    const maxEndShift = Math.min(45, Math.max(10, Math.floor((endMin - startMin) * 0.14)));
+    let dayStart = startMin + ((daySeed * 13 + 7) % maxStartShift);
     if (dayStart % 5 === 0) dayStart += 2;
 
-    const dayEndLimit = endMin - 3;
+    const dayEndLimit = Math.max(dayStart + 35, (endMin - 3) - ((daySeed * 17 + 11) % maxEndShift));
     const span = Math.max(30, dayEndLimit - dayStart);
 
     if (k === 1) {
-      let pMin = Math.round(dayStart + span * 0.45);
+      let pMin = Math.round(dayStart + span * (0.28 + ((daySeed % 45) / 100)));
       if (pMin % 5 === 0) pMin += 2;
       const hh = Math.floor(pMin / 60);
       const mm = pMin % 60;
-      const ss = nonRoundSecPool[(dayIdx * 3 + 1) % nonRoundSecPool.length];
+      const ss = nonRoundSecPool[(daySeed + dayIdx * 3) % nonRoundSecPool.length];
       const dt = new Date(parts[0], parts[1] - 1, parts[2], hh, mm, ss);
       finalSchedule[dayPhotos[0].photoIndex] = {
         ...dayPhotos[0],
@@ -752,38 +767,82 @@ export function generateTripSchedule({
       return;
     }
 
-    const stepMin = span / (k - 1);
-    let lastMin = dayStart - 1;
-    for (let i = 0; i < k; i++) {
-      let curMin = Math.round(dayStart + i * stepMin);
-
-      if (i > 0 && i < k - 1) {
-        const jit = [-3, -2, 1, 2, 3];
-        curMin += jit[(dayIdx * 5 + i * 7) % jit.length];
+    // Group same-day photos by villageIndex to insert realistic inter-village travel gaps
+    const vRuns = [];
+    dayPhotos.forEach((dp) => {
+      const lastRun = vRuns[vRuns.length - 1];
+      if (!lastRun || lastRun.villageIndex !== dp.villageIndex) {
+        vRuns.push({ villageIndex: dp.villageIndex, items: [dp] });
+      } else {
+        lastRun.items.push(dp);
       }
+    });
 
-      if (curMin > dayEndLimit) curMin = dayEndLimit - (k - 1 - i) * 1;
-      if (curMin <= lastMin) curMin = lastMin + 1;
-
-      if (curMin % 5 === 0) {
-        curMin = (curMin + 1 <= dayEndLimit && curMin + 1 > lastMin) ? curMin + 1 : (curMin - 1 > lastMin ? curMin - 1 : curMin + 2);
-      }
-      if (curMin <= lastMin) curMin = lastMin + 1;
-      lastMin = curMin;
-
-      const hh = Math.floor(curMin / 60);
-      const mm = curMin % 60;
-      const ss = nonRoundSecPool[(dayIdx * 7 + i * 11) % nonRoundSecPool.length];
-      const dt = new Date(parts[0], parts[1] - 1, parts[2], hh, mm, ss);
-
-      finalSchedule[dayPhotos[i].photoIndex] = {
-        ...dayPhotos[i],
-        timeStr: formatIndonesianTimestamp(dt, null, tz),
-        hours: hh,
-        minutes: mm,
-        seconds: ss
-      };
+    const numRuns = vRuns.length;
+    const travelGaps = [];
+    let totalGapMin = 0;
+    for (let r = 0; r < numRuns - 1; r++) {
+      const gSeed = hashSeed((vRuns[r].items[0]?.village?.desa || String(r)) + '_' + isoDate);
+      const gap = Math.min(45, Math.max(18, Math.floor(span / (numRuns * 3)) + (gSeed % 17)));
+      travelGaps.push(gap);
+      totalGapMin += gap;
     }
+    const usableSpan = Math.max(k * 3, span - totalGapMin);
+
+    let cursorStart = dayStart;
+    let lastMin = dayStart - 1;
+    let globalIdx = 0;
+
+    vRuns.forEach((run, rIdx) => {
+      const m = run.items.length;
+      const runSpan = Math.max(m * 2, Math.round(usableSpan * (m / k)));
+      const runEnd = (rIdx === numRuns - 1) ? dayEndLimit : Math.min(dayEndLimit, cursorStart + runSpan);
+      const stepMin = m > 1 ? Math.max(2, (runEnd - cursorStart) / (m - 1)) : 0;
+      const jitPool = [-13, -8, -5, 4, 7, 11, -11, 6, 14, -6];
+
+      for (let i = 0; i < m; i++) {
+        let curMin = m === 1
+          ? Math.round(cursorStart + runSpan * 0.35)
+          : Math.round(cursorStart + i * stepMin);
+
+        if (i > 0 && i < m - 1) {
+          const jSeed = daySeed + rIdx * 31 + i * 19;
+          const maxJit = Math.max(2, Math.floor(stepMin * 0.38));
+          const rawJit = jitPool[jSeed % jitPool.length];
+          curMin += Math.max(-maxJit, Math.min(maxJit, rawJit));
+        }
+
+        const remainingAfter = (k - 1) - globalIdx;
+        if (curMin > dayEndLimit - remainingAfter) curMin = dayEndLimit - remainingAfter;
+        if (curMin <= lastMin) curMin = lastMin + 1;
+
+        if (curMin % 5 === 0) {
+          curMin = (curMin + 1 <= dayEndLimit - remainingAfter && curMin + 1 > lastMin)
+            ? curMin + 1
+            : (curMin - 1 > lastMin ? curMin - 1 : curMin + 2);
+        }
+        if (curMin <= lastMin) curMin = lastMin + 1;
+        lastMin = curMin;
+
+        const hh = Math.floor(curMin / 60);
+        const mm = curMin % 60;
+        const ss = nonRoundSecPool[(daySeed + rIdx * 13 + globalIdx * 11) % nonRoundSecPool.length];
+        const dt = new Date(parts[0], parts[1] - 1, parts[2], hh, mm, ss);
+
+        finalSchedule[run.items[i].photoIndex] = {
+          ...run.items[i],
+          timeStr: formatIndonesianTimestamp(dt, null, tz),
+          hours: hh,
+          minutes: mm,
+          seconds: ss
+        };
+        globalIdx++;
+      }
+
+      if (rIdx < numRuns - 1) {
+        cursorStart = Math.max(lastMin + 1, lastMin + travelGaps[rIdx]);
+      }
+    });
   });
 
   return finalSchedule;
