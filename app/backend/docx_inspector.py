@@ -325,6 +325,9 @@ def inspect_and_import_monev_docx(docx_path: str) -> Dict[str, Any]:
                 "id": str(p.get("id", uuid.uuid4().hex[:8])),
                 "filename": p.get("filename", ""),
                 "url": p.get("url", ""),
+                "cropped_url": p.get("cropped_url", ""),
+                "cropped_width": p.get("cropped_width", p.get("width", 0)),
+                "cropped_height": p.get("cropped_height", p.get("height", 0)),
                 "width": p.get("width", 0),
                 "height": p.get("height", 0),
                 "desa": p.get("desa", ""),
@@ -336,8 +339,12 @@ def inspect_and_import_monev_docx(docx_path: str) -> Dict[str, Any]:
                 "kabupaten": p.get("kabupaten") or kabupaten,
                 "provinsi": p.get("provinsi", "Jawa Tengah"),
                 "has_timestamp": has_ts,
+                "is_timemark": bool(p.get("is_timemark", False)),
+                "stamp_corner": p.get("stamp_corner"),
                 "alreadyStamped": has_ts,
-                "suggestedCrop": p.get("suggested_crop_bottom", 0.18)
+                "is_cropped": bool(p.get("cropped_url")),
+                "suggestedCrop": p.get("suggested_crop_bottom", 0.18),
+                "suggestedCropKeepRatio": p.get("suggested_crop_keep_ratio", 1.0)
             })
     except Exception as e:
         log_error("inspect_parse_document", e)

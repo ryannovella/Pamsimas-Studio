@@ -15,7 +15,7 @@ from typing import Dict, List, Tuple, Any, Optional
 from PIL import Image, ImageOps
 
 from app.backend.config import DOCX_MEDIA_DIR, DOCX_UPLOADS_DIR, OUTPUT_DIR, DATA_DIR
-from app.backend.stamp_detector import detect_timestamp
+from app.backend.stamp_detector import detect_timestamp, crop_existing_stamp_from_corner
 from app.backend.date_utils import (
     INDO_MONTH_MAP, INDO_MONTH_NAMES, INDO_DAYS, extract_date_range
 )
@@ -998,10 +998,31 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
             except Exception:
                 pass
 
+            cropped_url = ""
+            cropped_w = img_w
+            cropped_h = img_h
+            if has_existing_stamp:
+                try:
+                    with open(out_path, "rb") as raw_f:
+                        raw_bytes = raw_f.read()
+                    cropped_bytes, was_cropped, _, (cw_out, ch_out) = crop_existing_stamp_from_corner(raw_bytes, det=det_res)
+                    if was_cropped:
+                        crop_bname = f"cropped_{os.path.splitext(bname)[0]}.jpg"
+                        crop_out_path = os.path.join(os.path.dirname(out_path), crop_bname)
+                        with open(crop_out_path, "wb") as cf:
+                            cf.write(cropped_bytes)
+                        cropped_url = f"/temp_media/{doc_token}/{crop_bname}?t={int(doc_stat.st_mtime)}"
+                        cropped_w, cropped_h = cw_out, ch_out
+                except Exception:
+                    pass
+
             photos.append({
                 "id": img_num,
                 "filename": bname,
                 "url": f"/temp_media/{doc_token}/{bname}?t={int(doc_stat.st_mtime)}",
+                "cropped_url": cropped_url,
+                "cropped_width": cropped_w,
+                "cropped_height": cropped_h,
                 "width": img_w,
                 "height": img_h,
                 "desa": desa_clean,
@@ -1015,9 +1036,12 @@ def parse_document(doc_path: str) -> Tuple[List[Dict[str, Any]], str, str, List[
                 "keep_original": has_existing_stamp,
                 "skip_stamp": has_existing_stamp,
                 "has_timestamp": has_existing_stamp,
+                "is_timemark": bool(det_res.get("is_timemark", False)),
+                "stamp_corner": det_res.get("stamp_corner"),
+                "suggested_crop_keep_ratio": det_res.get("suggested_crop_keep_ratio", 1.0),
                 "timestamp_confidence": det_res.get("confidence", 0.0),
                 "suggested_crop_bottom": suggested_crop,
-                "is_cropped": False
+                "is_cropped": bool(cropped_url)
             })
 
     seen_v = set()

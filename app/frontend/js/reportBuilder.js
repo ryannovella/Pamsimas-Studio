@@ -16,7 +16,7 @@ import {
 import { KABUPATEN_COORDS_FRONTEND } from './config.js';
 import { Autocomplete, highlightText } from './autocomplete.js';
 import { personelManagerMethods } from './personelManager.js';
-import { photoGalleryMethods } from './photoGallery.js?v=4.13';
+import { photoGalleryMethods } from './photoGallery.js?v=4.14';
 import { photoEditorModalMethods } from './photoEditorModal.js';
 import { auditManagerMethods } from './auditManager.js';
 
@@ -3237,15 +3237,16 @@ export class ReportBuilder {
           for (const p of data.photos) {
             const pId = 'p_' + Math.random().toString(36).slice(2, 11);
             const hasTs = !!p.has_timestamp;
+            const autoCroppedUrl = (hasTs && p.cropped_url) ? p.cropped_url : '';
             const assignedTimeStr = (hasTs || datesComplete) ? (p.time_str || p.timeStr || '') : '';
-            const pWidth = p.width || 0;
-            const pHeight = p.height || 0;
+            const pWidth = (autoCroppedUrl && p.cropped_width) ? p.cropped_width : (p.width || 0);
+            const pHeight = (autoCroppedUrl && p.cropped_height) ? p.cropped_height : (p.height || 0);
             const curRatio = (pWidth && pHeight) ? (pWidth / pHeight) : (4 / 3);
             const isMismatched = Math.abs(curRatio - (4 / 3)) > 0.035;
             this.photos.push({
               id: pId,
               filename: p.filename || 'foto.jpg',
-              dataUrl: p.dataUrl || p.url || '',
+              dataUrl: autoCroppedUrl || p.dataUrl || p.url || '',
               originalDataUrl: p.dataUrl || p.url || '',
               naturalWidth: pWidth,
               naturalHeight: pHeight,
@@ -3262,10 +3263,10 @@ export class ReportBuilder {
               customAddress: p.custom_address || '',
               address_mode: p.address_mode || 'natural',
               font_scale: p.font_scale || 1.0,
-              alreadyStamped: hasTs,
+              alreadyStamped: autoCroppedUrl ? false : hasTs,
               has_timestamp: hasTs,
-              is_original: hasTs,
-              is_cropped: false
+              is_original: autoCroppedUrl ? false : hasTs,
+              is_cropped: !!autoCroppedUrl
             });
           }
           this.renderPhotos();
@@ -3516,35 +3517,46 @@ export class ReportBuilder {
       box.lat = firstPhoto.lat || box.lat || '';
       box.lon = firstPhoto.lon || box.lon || '';
 
-      this.photos = extracted.map(p => ({
-        id: 'p_' + Math.random().toString(36).slice(2, 11),
-        stampBoxId: box.id,
-        filename: p.filename || 'foto.jpg',
-        dataUrl: p.dataUrl || p.url || '',
-        originalDataUrl: p.dataUrl || p.url || '',
-        naturalWidth: p.width || 0,
-        naturalHeight: p.height || 0,
-        is_portrait: !!(p.height && p.width && p.height > p.width * 1.05),
-        is_mismatched: false,
-        timeStr: p.time_str || p.timeStr || '',
-        lat: p.lat || '',
-        lon: p.lon || '',
-        desa: p.desa || box.desa || '',
-        kecamatan: p.kecamatan || box.kecamatan || '',
-        kabupaten: p.kabupaten || (box.kabupaten ? `Kabupaten ${box.kabupaten}` : ''),
-        provinsi: p.provinsi || 'Jawa Tengah',
-        dusun: p.dusun || '',
-        customAddress: p.custom_address || '',
-        address_mode: p.address_mode || 'natural',
-        font_scale: p.font_scale || 1.0,
-        alreadyStamped: !!p.has_timestamp,
-        has_timestamp: !!p.has_timestamp,
-        is_original: !!p.has_timestamp,
-        is_cropped: false
-      }));
+      let autoCroppedCount = 0;
+      this.photos = extracted.map(p => {
+        const hasTs = !!p.has_timestamp;
+        const autoCroppedUrl = (hasTs && p.cropped_url) ? p.cropped_url : '';
+        if (autoCroppedUrl) autoCroppedCount += 1;
+        const finalW = (autoCroppedUrl && p.cropped_width) ? p.cropped_width : (p.width || 0);
+        const finalH = (autoCroppedUrl && p.cropped_height) ? p.cropped_height : (p.height || 0);
+        return {
+          id: 'p_' + Math.random().toString(36).slice(2, 11),
+          stampBoxId: box.id,
+          filename: p.filename || 'foto.jpg',
+          dataUrl: autoCroppedUrl || p.dataUrl || p.url || '',
+          originalDataUrl: p.dataUrl || p.url || '',
+          naturalWidth: finalW,
+          naturalHeight: finalH,
+          is_portrait: !!(finalH && finalW && finalH > finalW * 1.05),
+          is_mismatched: false,
+          timeStr: p.time_str || p.timeStr || '',
+          lat: p.lat || '',
+          lon: p.lon || '',
+          desa: p.desa || box.desa || '',
+          kecamatan: p.kecamatan || box.kecamatan || '',
+          kabupaten: p.kabupaten || (box.kabupaten ? `Kabupaten ${box.kabupaten}` : ''),
+          provinsi: p.provinsi || 'Jawa Tengah',
+          dusun: p.dusun || '',
+          customAddress: p.custom_address || '',
+          address_mode: p.address_mode || 'natural',
+          font_scale: p.font_scale || 1.0,
+          alreadyStamped: false,
+          has_timestamp: hasTs,
+          is_original: false,
+          is_cropped: !!autoCroppedUrl
+        };
+      });
 
+      const cropNote = autoCroppedCount > 0
+        ? ` (${autoCroppedCount} foto ber-timestamp eksisting otomatis di-crop)`
+        : '';
       if (statusEl) {
-        statusEl.innerHTML = `<strong>${this.escapeHtml(file.name)}</strong> • ${this.photos.length} foto lapangan terdeteksi siap diberi timestamp.`;
+        statusEl.innerHTML = `<strong>${this.escapeHtml(file.name)}</strong> • ${this.photos.length} foto lapangan terdeteksi${cropNote} siap diberi timestamp.`;
       }
       const btnClear = document.getElementById('btnStampClearDocx');
       if (btnClear) btnClear.style.display = 'inline-flex';
@@ -3553,7 +3565,7 @@ export class ReportBuilder {
 
       this.renderStampBoxes();
       this.renderPhotos();
-      this.showToast(`Berhasil membaca ${this.photos.length} foto lapangan dari "${file.name}".`, 'success');
+      this.showToast(`Berhasil membaca ${this.photos.length} foto lapangan dari "${file.name}"${cropNote}.`, 'success');
     } catch (err) {
       this.showToast(err.message || 'Gagal membaca laporan .docx', 'error');
       if (statusEl) statusEl.textContent = 'Gagal membaca file .docx. Coba unggah ulang.';
@@ -3599,7 +3611,9 @@ export class ReportBuilder {
         customAddress: p.customAddress || '',
         address_mode: p.address_mode || 'natural',
         font_scale: p.font_scale || 1.0,
-        alreadyStamped: !!(p.alreadyStamped || p.is_original)
+        alreadyStamped: !!(p.alreadyStamped || p.is_original),
+        skipStamp: !!(p.alreadyStamped || p.is_original),
+        crop_existing_stamp: true
       }));
 
       const formData = new FormData();
@@ -3619,7 +3633,8 @@ export class ReportBuilder {
       a.click();
       a.remove();
 
-      this.showToast(`Berhasil memberi timestamp ke ${data.stamped_count} foto di dalam laporan .docx!`, 'success');
+      const croppedNote = data.cropped_count > 0 ? ` (${data.cropped_count} timestamp eksisting otomatis di-crop)` : '';
+      this.showToast(`Berhasil memberi timestamp ke ${data.stamped_count} foto di dalam laporan .docx${croppedNote}!`, 'success');
     } catch (err) {
       this.showToast(err.message || 'Gagal menyematkan timestamp ke laporan .docx', 'error');
     } finally {

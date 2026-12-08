@@ -156,14 +156,37 @@ export const photoGalleryMethods = {
       if (!cleanName) cleanName = 'foto_lapangan';
       cleanName += '.jpg';
 
+      let finalDataUrl = cleanJpegUrl;
+      let finalW = outW;
+      let finalH = outH;
+      let wasAutoCropped = isMismatched;
+      let hasExistingTs = false;
+      try {
+        const cropRes = await fetch('/api/photo/auto_crop_stamp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dataUrl: cleanJpegUrl })
+        });
+        if (cropRes.ok) {
+          const cropData = await cropRes.json();
+          if (cropData && cropData.success && cropData.cropped && cropData.croppedDataUrl) {
+            finalDataUrl = cropData.croppedDataUrl;
+            finalW = cropData.width || outW;
+            finalH = cropData.height || outH;
+            wasAutoCropped = true;
+            hasExistingTs = true;
+          }
+        }
+      } catch (_) {}
+
       this.photos.push({
         id: photoId,
         stampBoxId: resolvedBox ? resolvedBox.id : (this.stampBoxes?.[0]?.id || 'sbox_1'),
         filename: cleanName,
-        dataUrl: cleanJpegUrl,
+        dataUrl: finalDataUrl,
         originalDataUrl: cleanJpegUrl,
-        naturalWidth: outW,
-        naturalHeight: outH,
+        naturalWidth: finalW,
+        naturalHeight: finalH,
         is_portrait: false,
         is_mismatched: false,
         timeStr: '',
@@ -178,8 +201,9 @@ export const photoGalleryMethods = {
         address_mode: (quickLoc && quickLoc.addressMode) || 'natural',
         font_scale: (quickLoc && quickLoc.fontScale) || 1.0,
         alreadyStamped: false,
+        has_timestamp: hasExistingTs,
         is_original: false,
-        is_cropped: isMismatched
+        is_cropped: wasAutoCropped
       });
     }
 

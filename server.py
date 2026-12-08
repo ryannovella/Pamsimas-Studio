@@ -18,7 +18,7 @@ from app.backend.config import (
     OUTPUT_DIR, SERVER_HOST, SERVER_PORT
 )
 from app.backend.stamper import stamp_to_bytes, apply_stamp
-from app.backend.stamp_detector import detect_timestamp
+from app.backend.stamp_detector import detect_timestamp, crop_existing_stamp_from_corner
 from app.backend.docx_service import KNOWN_LOCATIONS, run_periodic_cleanup
 from app.backend.geocoding_service import reverse_geocode, search_location
 from app.backend.logger import log_error, get_recent_logs, clear_logs, ERROR_LOG_PATH
@@ -827,34 +827,49 @@ def api_report_import_existing_docx():
 
 def _crop_existing_stamp_from_corner(raw_bytes: bytes) -> tuple:
     """Detects an existing embedded timestamp and crops from the opposite corner to remove it cleanly."""
-    det = detect_timestamp(raw_bytes)
-    if not det.get("has_timestamp"):
-        return raw_bytes, False
+    cropped_bytes, was_cropped, _, _ = crop_existing_stamp_from_corner(raw_bytes)
+    return cropped_bytes, was_cropped
 
-    keep_ratio = float(det.get("suggested_crop_keep_ratio") or 0.65)
-    keep_ratio = max(0.42, min(0.90, keep_ratio))
-    corner = det.get("stamp_corner") or "bottom_right"
 
-    with Image.open(io.BytesIO(raw_bytes)) as im:
-        im.load()
-        w, h = im.size
-        cw = max(16, int(round(w * keep_ratio)))
-        ch = max(16, int(round(h * keep_ratio)))
-        if corner == "bottom_left":
-            # Trim Timemark top-right logo (y < 11.5%) & right-edge vertical serial (x > 95.5%),
-            # while anchoring from top-right so the bottom-left timestamp block is also cropped out.
-            x1 = max(16, int(round(w * 0.955)))
-            y0 = min(h - 16, int(round(h * 0.115)))
-            eff_keep = min(keep_ratio, 0.56)
-            cw = max(16, min(x1, int(round(w * eff_keep))))
-            ch = max(16, min(h - y0, int(round(h * eff_keep))))
-            cropped = im.crop((x1 - cw, y0, x1, y0 + ch))
+@app.route("/api/photo/auto_crop_stamp", method="POST")
+def api_photo_auto_crop_stamp():
+    """Detects an existing timestamp (Timemark / GPS Camera / Pamsimas) on an uploaded image and returns a cropped JPEG data URL if found."""
+    try:
+        upload = request.files.get("file")
+        if upload:
+            raw_bytes = upload.file.read()
         else:
-            # Anchor top-left (0, 0) so bottom-right timestamp is cropped out
-            cropped = im.crop((0, 0, cw, ch))
-        buf = io.BytesIO()
-        cropped.convert("RGB").save(buf, format="JPEG", quality=95)
-        return buf.getvalue(), True
+            payload = request.json or {}
+            data_url = (payload.get("dataUrl") or "").strip()
+            if not data_url:
+                response.status = 400
+                response.content_type = "application/json"
+                return json.dumps({"success": False, "error": "Data gambar kosong"})
+            if "," in data_url:
+                data_url = data_url.split(",", 1)[1]
+            raw_bytes = base64.b64decode(data_url)
+
+        cropped_bytes, was_cropped, det, (out_w, out_h) = crop_existing_stamp_from_corner(raw_bytes)
+        res_obj = {
+            "success": True,
+            "has_timestamp": bool(det.get("has_timestamp", False)),
+            "is_timemark": bool(det.get("is_timemark", False)),
+            "stamp_corner": det.get("stamp_corner"),
+            "cropped": bool(was_cropped),
+            "width": out_w,
+            "height": out_h,
+        }
+        if was_cropped:
+            b64 = base64.b64encode(cropped_bytes).decode("ascii")
+            res_obj["croppedDataUrl"] = f"data:image/jpeg;base64,{b64}"
+
+        response.content_type = "application/json"
+        return json.dumps(res_obj)
+    except Exception as e:
+        log_error("api_photo_auto_crop_stamp", e)
+        response.status = 500
+        response.content_type = "application/json"
+        return json.dumps({"success": False, "error": str(e)})
 
 
 def stamp_docx_photos_in_place(src_docx_path: str, out_docx_path: str, photos_meta: list = None) -> dict:
@@ -884,7 +899,7 @@ def stamp_docx_photos_in_place(src_docx_path: str, out_docx_path: str, photos_me
             "custom_address": p.get("custom_address") or p.get("customAddress") or "",
             "address_mode": p.get("address_mode") or p.get("addressMode") or "natural",
             "font_scale": p.get("font_scale") or p.get("fontScale") or 1.0,
-            "already_stamped": False if auto_mode else bool(p.get("skipStamp")),
+            "already_stamped": False if auto_mode else bool(p.get("skipStamp") or p.get("alreadyStamped")),
             "crop_existing_stamp": bool(p.get("crop_existing_stamp", True)),
         }
 
@@ -961,6 +976,7 @@ def api_report_stamp_docx_photos():
             "success": True,
             "filename": out_name,
             "stamped_count": res["stamped_count"],
+            "cropped_count": res.get("cropped_count", 0),
             "download_url": f"/api/report/download/{out_name}",
         })
     except Exception as e:
