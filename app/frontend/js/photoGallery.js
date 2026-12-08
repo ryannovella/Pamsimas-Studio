@@ -1072,23 +1072,25 @@ export const photoGalleryMethods = {
             <span class="font-mono">${this.escapeHtml(p.timeStr || 'Belum di-generate')}</span>
             ${p.lat ? ` • <span class="font-mono">${latFormatted}, ${lonFormatted}</span>` : ''}
           </div>
-          <div style="display:flex; align-items:center; justify-content:space-between; margin-top:6px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.06);">
-            <div style="display:flex; gap:3px;">
-              <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.openPhotoLightbox('${p.id}', 'report')" title="Perbesar Layar Penuh (Lightbox)">
-                Preview
+          <div class="report-card-footer">
+            <div class="report-card-footer-group">
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.openPhotoLightbox('${p.id}', 'report')" title="Perbesar Layar Penuh (Lightbox)" aria-label="Preview">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Waktu">
-                Edit
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Waktu" aria-label="Edit">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
               </button>
-              <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs" onclick="event.stopPropagation(); window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="Ganti Watermark / Asli">
-                ${isOriginal ? 'Asli' : 'Stempel'}
+              <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="Ganti Watermark / Asli" aria-label="${isOriginal ? 'Foto Asli' : 'Stempel'}">
+                ${isOriginal
+                  ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>'
+                  : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z"/><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-3-3c-1.66 0-3 1-3 3s1 2 1 3.5V13"/></svg>'}
               </button>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)" aria-label="Unduh foto ini">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               </button>
             </div>
-            <button type="button" class="btn btn-ghost btn-xs text-danger" onclick="event.stopPropagation(); window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini">
-              &times;
+            <button type="button" class="btn btn-ghost btn-xs btn-card-icon text-danger" onclick="event.stopPropagation(); window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini" aria-label="Hapus foto ini">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
             </button>
           </div>
         </div>
@@ -1205,29 +1207,31 @@ export const photoGalleryMethods = {
           </div>
 
           <div class="report-card-footer">
-            <div style="display:flex; gap:3px;">
-              <button type="button" class="btn btn-secondary btn-xs" onclick="window.openPhotoLightbox('${p.id}', 'report')" title="Pratinjau Foto Layar Penuh">
-                Preview
+            <div class="report-card-footer-group">
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.openPhotoLightbox('${p.id}', 'report')" title="Pratinjau Foto Layar Penuh" aria-label="Preview">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
               </button>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Potong Manual">
-                Edit
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.openModal('${p.id}')" title="Edit Stempel & Potong Manual" aria-label="Edit">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
               </button>
-              <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Geser Maju">
-                ◀
+              <button type="button" class="btn btn-ghost btn-xs btn-card-icon btn-move-step" onclick="event.stopPropagation(); window.reportBuilder.movePhotoStep(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} title="Geser Maju" aria-label="Geser Maju">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
               </button>
-              <button type="button" class="btn btn-ghost btn-xs btn-move-step" onclick="window.reportBuilder.movePhotoStep(${idx}, 1)" ${idx === this.photos.length - 1 ? 'disabled' : ''} title="Geser Mundur">
-                ▶
+              <button type="button" class="btn btn-ghost btn-xs btn-card-icon btn-move-step" onclick="event.stopPropagation(); window.reportBuilder.movePhotoStep(${idx}, 1)" ${idx === this.photos.length - 1 ? 'disabled' : ''} title="Geser Mundur" aria-label="Geser Mundur">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
               </button>
             </div>
-            <div style="display:flex; gap:3px;">
-              <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs" onclick="window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="${isOriginal ? 'Klik untuk memasang stempel' : 'Gunakan foto asli unedited'}">
-                ${isOriginal ? 'Asli' : 'Stempel'}
+            <div class="report-card-footer-group">
+              <button type="button" class="btn ${isOriginal ? 'btn-active' : 'btn-secondary'} btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.toggleSingleKeepOriginal('${p.id}')" title="${isOriginal ? 'Klik untuk memasang stempel' : 'Gunakan foto asli unedited'}" aria-label="${isOriginal ? 'Foto Asli' : 'Stempel'}">
+                ${isOriginal
+                  ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>'
+                  : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M19.27 13.73A2.5 2.5 0 0 0 17.5 13h-11A2.5 2.5 0 0 0 4 15.5V17a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1.5c0-.66-.26-1.3-.73-1.77Z"/><path d="M14 13V8.5C14 7 15 7 15 5a3 3 0 0 0-3-3c-1.66 0-3 1-3 3s1 2 1 3.5V13"/></svg>'}
               </button>
-              <button type="button" class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)" style="padding:2px 6px;">
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <button type="button" class="btn btn-secondary btn-xs btn-card-icon" onclick="event.stopPropagation(); window.reportBuilder.downloadStampedPhotos('single', '${p.id}')" title="Unduh foto ini (.jpg)" aria-label="Unduh foto ini">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               </button>
-              <button type="button" class="btn btn-ghost btn-xs text-danger" onclick="window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini" style="padding:2px 6px;">
-                &times;
+              <button type="button" class="btn btn-ghost btn-xs btn-card-icon text-danger" onclick="event.stopPropagation(); window.reportBuilder.removePhoto('${p.id}')" title="Hapus foto ini" aria-label="Hapus foto ini">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
               </button>
             </div>
           </div>
