@@ -740,6 +740,13 @@ export const photoGalleryMethods = {
 
     const applySelCount = document.getElementById('reportQuickSelectedCount');
     if (applySelCount) applySelCount.textContent = selCount;
+
+    const floatingBar = document.getElementById('floatingSelectionBar');
+    if (floatingBar) {
+      floatingBar.classList.toggle('visible', selCount > 0);
+      const floatingBadge = document.getElementById('floatingSelectedCountBadge');
+      if (floatingBadge) floatingBadge.textContent = `${selCount} Dipilih`;
+    }
   },
 
   deleteSelectedPhotos() {
@@ -919,11 +926,17 @@ export const photoGalleryMethods = {
     const draggedId = this.draggedPhotoId || event.dataTransfer?.getData('application/x-pamsimas-photo-id');
     this.cleanupDragClasses();
 
+    let didMoveOrReorder = false;
     if (targetBoxId && draggedId && this.draggedFromBoxId && this.draggedFromBoxId !== targetBoxId) {
       const moveIds = this.selectedPhotoIds.has(draggedId) ? Array.from(this.selectedPhotoIds) : [draggedId];
       this.movePhotosToStampBox(moveIds, targetBoxId);
+      didMoveOrReorder = true;
     } else if (!isNaN(fromIndex) && fromIndex !== null && fromIndex !== targetIndex) {
       this.reorderPhotos(fromIndex, targetIndex);
+      didMoveOrReorder = true;
+    }
+    if ((didMoveOrReorder || (draggedId && this.selectedPhotoIds.has(draggedId))) && this.selectedPhotoIds.size > 0) {
+      this.clearPhotoSelection();
     }
     this.draggedPhotoIndex = null;
     this.draggedPhotoId = null;
@@ -985,6 +998,9 @@ export const photoGalleryMethods = {
     if (draggedId) {
       const moveIds = this.selectedPhotoIds.has(draggedId) ? Array.from(this.selectedPhotoIds) : [draggedId];
       this.movePhotosToStampBox(moveIds, targetBoxId);
+      if (this.selectedPhotoIds.size > 0) {
+        this.clearPhotoSelection();
+      }
     }
     this.draggedPhotoIndex = null;
     this.draggedPhotoId = null;

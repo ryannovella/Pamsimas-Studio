@@ -16,7 +16,7 @@ import {
 import { KABUPATEN_COORDS_FRONTEND } from './config.js';
 import { Autocomplete, highlightText } from './autocomplete.js';
 import { personelManagerMethods } from './personelManager.js';
-import { photoGalleryMethods } from './photoGallery.js?v=4.14';
+import { photoGalleryMethods } from './photoGallery.js?v=4.15';
 import { photoEditorModalMethods } from './photoEditorModal.js';
 import { auditManagerMethods } from './auditManager.js';
 

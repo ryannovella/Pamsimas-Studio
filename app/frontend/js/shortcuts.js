@@ -53,7 +53,7 @@ export const SHORTCUTS_DATA = [
       { keys: ['Alt', 'U'], desc: 'Pilih & unggah berkas foto dokumentasi baru' },
       { keys: ['Alt', 'P'], desc: 'Buka pemilih koordinat peta survei cepat' },
       { keys: ['F1', '?'], desc: 'Buka jendela panduan & daftar lengkap pintasan keyboard' },
-      { keys: ['Esc'], desc: 'Tutup modal aktif / batalkan dropdown / lepas fokus input' }
+      { keys: ['Esc'], desc: 'Tutup modal aktif / batalkan dropdown / hapus centang seleksi foto / lepas fokus input' }
     ]
   }
 ];
@@ -341,11 +341,19 @@ export class KeyboardShortcutsManager {
     // 6. GLOBAL SHORTCUTS (NO MODAL ACTIVE)
     // =========================================================
     if (!activeModalId) {
-      // Escape: Close photo context menu or batch dropdown
+      // Escape: Close photo context menu, batch dropdown, or clear photo selection
       if (key === 'Escape') {
-        window.reportBuilder?.closeContextMenu();
+        const rb = window.reportBuilder;
+        const ctxMenu = document.getElementById('photoContextMenu');
+        const ctxOpen = !!(ctxMenu && ctxMenu.style.display !== 'none' && ctxMenu.classList.contains('active'));
         const batchDropdown = document.getElementById('reportBatchTimeDropdown');
+        const dropdownOpen = !!(batchDropdown && batchDropdown.style.display !== 'none');
+        rb?.closeContextMenu();
         if (batchDropdown) batchDropdown.style.display = 'none';
+        if (!ctxOpen && !dropdownOpen && rb?.selectedPhotoIds?.size > 0) {
+          e.preventDefault();
+          rb.clearPhotoSelection();
+        }
       }
 
       // Ctrl+A / Cmd+A: Select all uploaded photos (when not typing in an input field)

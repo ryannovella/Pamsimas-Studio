@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <link rel="icon" href="/favicon.ico" type="image/x-icon">
-  <link rel="stylesheet" href="/style.css?v=4.5">
+  <link rel="stylesheet" href="/style.css?v=4.6">
 </head>
 <body class="dark-theme">
   <div class="app-layout">
@@ -546,7 +546,7 @@
                     <input type="checkbox" id="reportSelectAllCheckbox" onchange="window.reportBuilder.toggleSelectAll(this.checked)">
                     <span>Pilih Semua</span>
                   </label>
-                  <button type="button" class="btn btn-ghost btn-xs" id="btnReportClearSelection" onclick="window.reportBuilder.clearPhotoSelection()" style="display:none; align-items:center; gap:4px; border:1px solid rgba(255,255,255,0.14); color:var(--text-muted);" title="Hapus semua centang seleksi foto (tidak menghapus foto)">
+                  <button type="button" class="btn btn-ghost btn-xs" id="btnReportClearSelection" onclick="window.reportBuilder.clearPhotoSelection()" style="display:none; align-items:center; gap:4px; border:1px solid rgba(255,255,255,0.14); color:var(--text-muted);" title="Hapus semua centang seleksi foto (Esc)">
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                     <span>Hapus Seleksi</span>
                   </button>
@@ -1402,6 +1402,25 @@
     </div>
   </div>
 
+  <!-- Floating Selection Action Bar (Always reachable without scrolling) -->
+  <div id="floatingSelectionBar" class="floating-selection-bar" role="region" aria-label="Aksi Seleksi Foto">
+    <span class="badge badge-accent" id="floatingSelectedCountBadge" style="font-size:0.74rem; padding:3px 9px;">0 Dipilih</span>
+    <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.clearPhotoSelection()" title="Hapus semua centang seleksi foto (Esc)" style="display:inline-flex; align-items:center; gap:5px;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      <span>Hapus Seleksi</span>
+      <kbd class="floating-sel-kbd">Esc</kbd>
+    </button>
+    <div class="floating-sel-divider"></div>
+    <button type="button" class="btn btn-secondary btn-xs" onclick="window.reportBuilder.downloadStampedPhotos('selected')" title="Unduh foto yang dipilih (.jpg / .zip)" style="display:inline-flex; align-items:center; gap:4px;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      <span>Unduh</span>
+    </button>
+    <button type="button" class="btn btn-outline-danger btn-xs" onclick="window.reportBuilder.deleteSelectedPhotos()" title="Hapus foto yang dipilih (Delete)" style="display:inline-flex; align-items:center; gap:4px;">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+      <span>Hapus</span>
+    </button>
+  </div>
+
   <!-- Floating Context Menu for Photo Gallery Right-Click -->
   <div id="photoContextMenu" class="photo-context-menu" style="display:none;"></div>
 
@@ -1409,6 +1428,6 @@
   <div id="errorToastArea" style="position:fixed; bottom:20px; right:20px; z-index:9999; display:flex; flex-direction:column; gap:10px; max-width:400px; pointer-events:none;"></div>
 
   <!-- Modular Application Entry Point -->
-  <script type="module" src="/js/app.js?v=4.14"></script>
+  <script type="module" src="/js/app.js?v=4.15"></script>
 </body>
 </html>
