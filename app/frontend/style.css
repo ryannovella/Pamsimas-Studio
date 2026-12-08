@@ -101,7 +101,7 @@
   --text-dim: #9fb0c7;
 
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-mono: var(--font-sans);
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -1160,7 +1160,8 @@ textarea.form-input::placeholder {
 }
 
 .font-mono {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: 0.82rem;
 }
 
